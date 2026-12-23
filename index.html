@@ -1,0 +1,2099 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PAREA住所紐づけツール</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1f2933; --muted: #616e7c; --line: #d9dee4;
+    --accent: #c2570c; --accent-soft: #fce4d6; --ok: #1f7a4d; --ng: #b42318; --warn: #9a6700;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; font-size: 14px; line-height: 1.6; }
+  header { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; }
+  .header-actions { margin-left: auto; display: flex; gap: 8px; }
+  .header-actions button { padding: 6px 16px; }
+  /* 保存・再開のダイアログ */
+  .modal-back { position: fixed; inset: 0; background: rgba(31, 41, 51, .45); display: grid; place-items: center; z-index: 50; padding: 16px; }
+  .modal-back[hidden] { display: none; }
+  .modal { background: #fff; border-radius: 10px; width: min(520px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  .modal-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+  .modal-head h3 { margin: 0 0 4px; font-size: 17px; }
+  .modal-head p { margin: 0; }
+  .save-list { overflow-y: auto; flex: 1; min-height: 60px; }
+  .save-item { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid #eef0f3; cursor: pointer; }
+  .save-item:hover { background: var(--accent-soft); }
+  .save-item .info { flex: 1; min-width: 0; }
+  .save-item .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .save-item .meta { color: var(--muted); font-size: 12px; font-family: Consolas, "MS Gothic", monospace; }
+  .save-item button { padding: 3px 12px; font-size: 12px; }
+  .save-empty { padding: 24px 20px; color: var(--muted); text-align: center; }
+  .modal-foot { padding: 12px 20px 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
+  .save-new { display: flex; gap: 8px; }
+  .save-new input { flex: 1; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  .modal-close { display: flex; justify-content: flex-end; }
+  #saveMsg:empty { display: none; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 16px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
+  section h2 { margin: 0 0 10px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .step { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+          background: var(--accent); color: #fff; font-size: 12px; }
+  .muted { color: var(--muted); }
+  .status { padding: 8px 12px; border-radius: 6px; margin-top: 10px; white-space: pre-wrap; }
+  .status.ok { background: #e7f5ee; color: var(--ok); }
+  .status.ng { background: #fdecea; color: var(--ng); }
+  .status.warn { background: #fff4d6; color: var(--warn); }
+  .status.info { background: #eef2f6; color: var(--ink); }
+  .drop { border: 2px dashed var(--line); border-radius: 8px; padding: 24px; text-align: center; cursor: pointer; }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  button { font: inherit; padding: 8px 18px; border-radius: 6px; border: 1px solid var(--accent);
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; max-width: 220px; }
+  .cols { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 6px; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; white-space: nowrap; }
+  th { background: #f0f2f5; position: sticky; top: 0; }
+  th.new { background: var(--accent-soft); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .progress { height: 8px; background: #eef0f3; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+  .summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 16px; margin-top: 10px; }
+  .summary div { display: flex; justify-content: space-between; border-bottom: 1px dotted var(--line); }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  details { margin-top: 6px; }
+  details summary { cursor: pointer; color: var(--muted); }
+  ol.rules { margin: 6px 0 0; padding-left: 22px; }
+  .small { font-size: 12.5px; }
+  button.big { font-size: 15px; padding: 10px 28px; font-weight: 600; }
+  button.link { background: none; border: none; color: var(--accent); padding: 2px 4px; text-decoration: underline; }
+  .drop-main { font-size: 15px; }
+  ul.hint { margin: 10px 0 0; padding-left: 20px; color: var(--muted); font-size: 12.5px; }
+  #dataStatus { margin-top: 6px; }
+  .field { display: grid; grid-template-columns: 150px 1fr; gap: 8px; align-items: start; margin-top: 8px; }
+  .field .label { font-weight: 600; padding-top: 4px; }
+  .req { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: normal; color: #fff; background: var(--ng); border-radius: 3px; padding: 0 5px; }
+  .example { margin-top: 6px; padding: 6px 10px; background: #f6f7f9; border-radius: 6px; font-size: 13px; }
+  .example:empty { display: none; }
+  .field-more { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .field-more summary { color: var(--ink); font-weight: 600; }
+  .grade-sum { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 13px; }
+  .grade-sum b { margin-left: 4px; }
+  .grade-sum .ng-text { color: var(--ng); }
+  .howto-check { margin-top: 12px; padding: 10px 12px; background: var(--accent-soft); border-radius: 6px; }
+  .howto-check b { display: block; }
+  .tabs { display: flex; gap: 4px; margin-top: 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tabs button { background: #fff; color: var(--ink); border: 1px solid var(--line); border-bottom: none; border-radius: 6px 6px 0 0; padding: 6px 14px; }
+  .tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .table-wrap.results { max-height: 560px; margin-top: 0; border-top-left-radius: 0; }
+  td.wrap { white-space: normal; min-width: 150px; }
+  td.cand { min-width: 440px; white-space: normal; }
+  .cand-list { max-height: 150px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; background: #fff; padding: 2px 0; }
+  .cand-list label { display: flex; gap: 6px; align-items: flex-start; padding: 2px 8px; cursor: pointer; line-height: 1.4; }
+  .cand-list label:hover { background: var(--accent-soft); }
+  .cand-list label.on { background: #dfe6fb; font-weight: 600; }
+  .cand-list input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; cursor: pointer; }
+  .cand-list .sub { color: var(--muted); font-weight: normal; font-size: 12px; }
+  .cand-none { color: var(--muted); padding: 4px 8px; }
+  .cand input[type=search] { width: 100%; margin-top: 4px; font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; }
+  td.out { min-width: 290px; white-space: normal; }
+  td.out .small, td.out .pill { white-space: nowrap; }
+  .out-code + .out-code { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line); }
+  tr.linked td { background: #f3fbf6; }
+  tr.manual td { background: #eef2fd; }
+  .pill { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 12px; background: #eef0f3; }
+  .pill.ng { background: #fdecea; color: var(--ng); }
+  .pill.adv { background: #fff4d6; color: var(--warn); }
+  .pill.man { background: #dfe6fb; color: #2948a8; }
+  .pager { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .pager:empty { display: none; }
+  details.section-like { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 20px; margin: 0; }
+  details.section-like > summary { font-weight: 600; color: var(--ink); }
+  details.section-like h3 { font-size: 14px; margin: 14px 0 4px; }
+</style>
+<!-- ExcelJS: 元ブックの書式を保ったまま列挿入・背景色設定を行うために使用 -->
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<!-- JSZip: 出力ブックの既定フォントを元ブックと同じに戻すために使用（ExcelJSは保存時に既定フォントをCalibriにする） -->
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<!-- PAREA住所データ（build_parea_data.py で生成） -->
+<script src="parea_data.js"></script>
+</head>
+<body>
+<header>
+  <h1>PAREA住所紐づけツール</h1>
+  <div class="header-actions">
+    <button type="button" class="secondary" id="saveOpenBtn" disabled title="紐づけを実行すると保存できます">保存</button>
+    <button type="button" class="secondary" id="resumeOpenBtn">再開</button>
+  </div>
+</header>
+<div class="modal-back" id="saveModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="saveTitle">
+    <div class="modal-head">
+      <h3 id="saveTitle">保存</h3>
+      <p class="muted small" id="saveDesc"></p>
+    </div>
+    <div class="save-list" id="saveList"></div>
+    <div class="modal-foot">
+      <div class="save-new" id="saveNew">
+        <input type="text" id="saveName" placeholder="新しい名前を入力" maxlength="80">
+        <button type="button" id="saveNewBtn">保存</button>
+      </div>
+      <div id="saveMsg"></div>
+      <div class="modal-close"><button type="button" class="secondary" id="saveCloseBtn">閉じる</button></div>
+    </div>
+  </div>
+</div>
+<main>
+  <section>
+    <h2><span class="step">1</span>Excelファイルを選ぶ</h2>
+    <div id="drop" class="drop">
+      <div class="drop-main">ここにExcelファイル（.xlsx）をドラッグ<br>または <u>クリックして選択</u></div>
+      <input id="file" type="file" accept=".xlsx,.xlsm" hidden>
+    </div>
+    <ul class="hint">
+      <li>シートの<b>1行目は列名</b>（「住所」など）、2行目からデータにしてください。</li>
+    </ul>
+    <div id="dataStatus" class="muted small">照合データを読み込み中…</div>
+    <div id="fileStatus"></div>
+    <div id="preview"></div>
+  </section>
+
+  <section id="colSection" hidden>
+    <h2><span class="step">2</span>列を確認して実行</h2>
+    <div class="field">
+      <div class="label">住所の列<span class="req">必須</span></div>
+      <div>
+        <div class="cols" id="colSelects"></div>
+        <div class="muted small">都道府県・市区町村・町名が別の列に分かれているときは、「＋ 列を追加」で順につなげます。</div>
+        <div id="runInfo" class="example"></div>
+      </div>
+    </div>
+    <details class="field-more" id="optDetails">
+      <summary>同じ名前の町を見分けるための列</summary>
+      <p class="muted small" style="margin:6px 0">同じ市区に同じ名前の町が複数あるとき（例: 京都市下京区の丸屋町が3つ）に、町名以外の項目を使って判別します。項目を指定してください（無くても実行できます）。</p>
+      <div class="field"><div class="label">郵便番号</div><div><span id="postalSelect"></span></div></div>
+      <div class="field"><div class="label">住所コード</div><div><span id="keySelect"></span> <span class="muted small">「APSコード」など</span></div></div>
+      <div class="field"><div class="label">世帯数・配布見込み数</div><div><span id="countSelect"></span> <span class="muted small">件数が近い方を選びます</span></div></div>
+    </details>
+    <div class="actions">
+      <button id="runBtn" class="big">紐づけを実行</button>
+    </div>
+    <div class="progress" id="progress" hidden><div></div></div>
+  </section>
+
+  <section id="resultSection" hidden>
+    <h2><span class="step">3</span>結果を確認する</h2>
+    <div id="resultStatus"></div>
+    <div class="grade-sum" id="summary"></div>
+    <div class="howto-check" id="checkHint" hidden>
+      <b>「不明」の行を確認してください。</b>
+      <span>「候補」に、似ている町丁目が近い順に並んでいます。正しい候補にチェックを入れると、その住所コードが入ります。</span>
+    </div>
+    <div class="tabs" id="tabs"></div>
+    <div class="table-wrap results"><table id="resultTable"></table></div>
+    <div class="pager" id="pager"></div>
+  </section>
+
+  <section id="dlSection" hidden>
+    <h2><span class="step">4</span>Excelをダウンロード</h2>
+    <div class="actions" style="margin-top:0">
+      <button id="dlBtn" class="big">Excelをダウンロード</button>
+      <span id="dlInfo" class="muted small"></span>
+    </div>
+    <div id="dlStatus"></div>
+  </section>
+
+  <details class="section-like">
+    <summary>詳しい説明（照合のしかた）</summary>
+    <h3>照合のしかた</h3>
+    <p style="margin:0">住所を正規化（全角/半角・旧字体・漢数字・「大字」の有無・ヶ/ケ 等の表記ゆれを吸収）したうえで、次の順に照合します。照合の確からしさが85%未満、または候補を1つに絞れない場合（京都市の同名町など）はA～D列を空欄にし、E列「一致度」を「不明」にします。</p>
+    <ol class="rules">
+      <li><b>市区町村（町字なし）</b>… 町丁目の記載がない住所は、PAREAの市区町村レベル行（Z99999 等）に紐づけ</li>
+      <li><b>郵便番号＋町名一致（京都市）</b>… 京都市で郵便番号がある場合、京都市郵便番号対応表から郵便番号に対応する町を絞り込み、住所の町名（通り名住所なら町名部分）と一致すれば確定。町名が見つからず郵便番号の町が1件だけなら「郵便番号一致」（85%）</li>
+      <li><b>町字完全一致</b>… 正規化後の住所が完全一致</li>
+      <li><b>同名町丁目の判別</b>… 同じ市区に同じ表記の町丁目が複数ある場合は、KEY_CODE（同名町丁目対応表・京都市郵便番号対応表）→ 世帯数・配布見込み数に配達可能箇所数が最も近い方、の順で1つに絞る（備考に判別方法を記入）。決められなければ「不明」</li>
+      <li><b>行政区再編_町字完全一致</b>… 浜松市の区再編などで新しい区名を旧区名に読み替えて完全一致</li>
+      <li><b>町名前置一致</b>… 一方に別の町名・通り名が前置されているだけの一致（例: 神田猿楽町 ⇔ 猿楽町、京都市の通り名＋町名）</li>
+      <li><b>大字レベル部分一致</b>… 丁目の有無、小字・地割の有無（例: 下川字五百刈 → 下川）、「町/村」「新田」等の付加語、併記された字名など、大字レベルでの一致</li>
+    </ol>
+  </details>
+</main>
+
+<script>
+"use strict";
+// ===========================================================================
+// 住所正規化（KEY_CODE紐づけツール address_KEYCODE_converter.py normalize_address の移植）
+// ===========================================================================
+const KANJI_VARIANTS = {
+  "澤": "沢", "濱": "浜", "邉": "辺", "邊": "辺", "廣": "広", "國": "国", "碑": "辻", "濤": "涛",
+  "豐": "豊", "澁": "渋", "惠": "恵", "壽": "寿", "靜": "静", "龜": "亀", "櫻": "桜", "龍": "竜", "峯": "峰",
+  "曾": "曽", "檜": "桧", "眞": "真", "髙": "高", "卷": "巻", "萬": "万", "德": "徳", "篭": "籠", "洲": "州",
+};
+// 上記に加え、旧字体→新字体（常用漢字の旧字体と、地名に多い異体字 﨑・嶋・舘・冨・藪 など）を「旧字新字」の2文字ずつで並べたもの。
+// PAREAの町丁目どうしがこの読み替えで同じ表記にならないこと（新たな同名が生じないこと）を確認済み。
+// parea_normalize.py の EXTRA_KANJI_VARIANTS と同じ内容にする。
+const EXTRA_KANJI_VARIANTS =
+  "亞亜惡悪壓圧圍囲爲為醫医壹壱稻稲飮飲隱隠營営榮栄衞衛驛駅圓円艷艶鹽塩奧奥應応歐欧毆殴穩穏假仮價価畫画會会壞壊懷懐繪絵擴拡殼殻覺覚學学嶽岳樂楽渴渇鐮鎌勸勧寬寛歡歓" +
+  "罐缶觀観關関陷陥巖巌顏顔歸帰氣気僞偽戲戯犧犠舊旧據拠擧挙峽峡挾挟狹狭曉暁區区驅駆勳勲徑径揭掲溪渓經経繼継莖茎螢蛍輕軽鷄鶏藝芸缺欠儉倹劍剣圈圏檢検權権獻献縣県險険" +
+  "顯顕驗験嚴厳效効恆恒鑛鉱號号濟済碎砕齋斎劑剤册冊雜雑參参慘惨棧桟蠶蚕贊賛殘残絲糸齒歯兒児辭辞濕湿實実舍舎寫写釋釈收収從従獸獣縱縦肅粛處処緖緒敍叙奬奨將将燒焼稱称" +
+  "證証乘乗剩剰壤壌孃嬢條条淨浄疊畳穰穣讓譲釀醸囑嘱觸触寢寝愼慎晉晋盡尽圖図粹粋醉酔隨随髓髄數数樞枢聲声齊斉攝摂竊窃專専戰戦淺浅潛潜纖繊踐践錢銭禪禅雙双壯壮搜捜插挿" +
+  "爭争總総聰聡莊荘裝装騷騒增増藏蔵臟臓卽即屬属續続墮堕體体對対帶帯滯滞臺台瀧滝擇択單単擔担膽胆團団彈弾斷断癡痴遲遅晝昼蟲虫鑄鋳廳庁聽聴敕勅鎭鎮遞逓鐵鉄轉転點点傳伝" +
+  "黨党盜盗燈灯當当鬪闘獨独讀読屆届繩縄貳弐惱悩腦脳霸覇廢廃拜拝賣売麥麦發発髮髪拔抜晚晩蠻蛮祕秘甁瓶拂払佛仏竝並變変辨弁瓣弁辯弁舖舗寶宝沒没飜翻每毎滿満默黙譯訳藥薬" +
+  "與与豫予餘余譽誉搖揺樣様謠謡來来賴頼亂乱覽覧兩両獵猟綠緑壘塁淚涙勵励禮礼隸隷靈霊齡齢戀恋爐炉勞労樓楼錄録灣湾黑黒狀状涉渉步歩祿禄瀨瀬彌弥鄕郷槪概黃黄溫温敎教硏研" +
+  "靑青淸清廐厩冰氷戶戸戾戻姬姫﨑崎嵜崎嶋島嶌島舘館冨富槗橋龝秋藪薮曻昇埜野䕃蔭蘆芦栁柳鷗鴎鶯鴬麪麺簞箪蠟蝋頰頬鄰隣嚮向疉畳舩船峩峨嵓巌冝宜";
+for (let i = 0; i + 1 < EXTRA_KANJI_VARIANTS.length; i += 2) KANJI_VARIANTS[EXTRA_KANJI_VARIANTS[i]] = EXTRA_KANJI_VARIANTS[i + 1];
+const RE_KANJI_VARIANTS = new RegExp("[" + Object.keys(KANJI_VARIANTS).join("") + "]", "g");
+const KANJI_NUM = { "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10, "百": 100, "千": 1000 };
+const RE_NO_CHOME_MARKER = /[（(]\s*町?丁目\s*(?:無し|なし)\s*[）)]/;
+
+function kanjiToInt(text) {
+  return text.replace(/[一二三四五六七八九十百千]+/g, (s) => {
+    let result = 0, buf = "";
+    for (const c of s) {
+      const v = KANJI_NUM[c];
+      if (v >= 10) { result += (buf ? parseInt(buf, 10) : 1) * v; buf = ""; }
+      else buf += String(v);
+    }
+    if (buf) result += parseInt(buf, 10);
+    return String(result);
+  });
+}
+
+function expandIterationMark(text) {
+  let out = "";
+  for (const ch of text) out += (ch === "々" && out) ? Array.from(out).pop() : ch;
+  return out;
+}
+
+function normalizeAddress(text) {
+  let t = String(text ?? "").trim();
+  t = t.normalize("NFKC");                                   // 全角英数→半角、互換文字
+  t = t.replace(/\s/g, "");                                  // スペース除去
+  t = t.replace(RE_KANJI_VARIANTS, (c) => KANJI_VARIANTS[c]); // 旧字体・異体字
+  t = expandIterationMark(t);                                // 々 → 直前の文字
+  t = t.replace(/[エェヱ](?=門)/g, "衛");                    // エ門 → 衛門
+  t = t.split("大字").join("");                              // 大字の有無
+  t = t.replace(new RegExp(RE_NO_CHOME_MARKER.source, "g"), "");
+  t = kanjiToInt(t);                                         // 漢数字 → 算用数字
+  t = t.replace(/[ヵヶ]/g, "ケ");
+  t = t.replace(/[(（](\d+)[)）]$/, "$1丁目");               // 末尾の(1) → 1丁目
+  t = t.replace(/(\D)(\d+)-\d+.*$/, "$1$2丁目");             // 1-2-3 → 1丁目
+  // 丁目以降を除去。ただしPAREAには「南郷通1丁目南／北」「西野町六丁目北町」のように丁目の後ろの語で
+  // 区画を分けている町丁目があるため、丁目直後の方角1文字・「〇町」（3文字以内。その後が終端・番地）は残す。
+  // （parea_normalize.py も同じ規則。変えるときは両方そろえる）
+  t = t.replace(/^(.*?丁目)((?:[^\d\-番号の]{0,3}町|[東西南北])(?=$|\d|丁目|番|-))?.*$/, "$1$2");
+  t = t.split("丁目丁目").join("丁目");
+  return t;
+}
+
+// ===========================================================================
+// 照合ロジック（address_KEYCODE_converter.py の Stage 1: city_level / exact /
+// boundary_exact / town_prefix / fuzzy の移植。PAREAは同名町丁目に別コードがあるため、
+// 候補が同名で複数ある場合は「判別不可」として扱う点だけ追加している）
+// ===========================================================================
+const ACCEPT_THRESHOLD = 0.85;
+const DIRECTION_CHARS = ["東", "西", "南", "北"];
+const GENERIC_SUFFIX_WORDS = ["町", "村", "新田", "干拓", "飛地"];
+const GENERIC_SUFFIX_TAILS = ["新田", "干拓", "飛地", "入会", "入会地"];
+const RE_BLOCK_DESIGNATOR = /^\([^()]{1,4}\)$/;
+const RE_CHOME_SUFFIX = /(\d+)丁目$/;
+const isDigit = (c) => c >= "0" && c <= "9";
+// 国勢調査等の住所は「下川字五百刈」「大瀬川第8地割」のように大字の下の小字・地割まで持つが、
+// PAREAは大字単位のことが多い。大字の直後が「字」「小字」「第N地割」なら、その大字に紐づける
+// （KEY_CODE版には無い追加ルール。大字レベル部分一致として扱う）。
+const RE_SUB_AREA = /^(?:小?字|第?\d+地割)/;
+const SUB_AREA_SCORE = 0.86;
+
+const PREFS = ("北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 " +
+  "神奈川県 新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 愛知県 三重県 滋賀県 京都府 " +
+  "大阪府 兵庫県 奈良県 和歌山県 鳥取県 島根県 岡山県 広島県 山口県 徳島県 香川県 愛媛県 高知県 " +
+  "福岡県 佐賀県 長崎県 熊本県 大分県 宮崎県 鹿児島県 沖縄県").split(" ");
+const DESIGNATED = ("札幌市 仙台市 さいたま市 千葉市 横浜市 川崎市 相模原市 新潟市 静岡市 浜松市 名古屋市 京都市 " +
+  "大阪市 堺市 神戸市 岡山市 広島市 北九州市 福岡市 熊本市").split(" ").map(normalizeAddress);
+const RE_WARD = new RegExp("^(" + DESIGNATED.join("|") + ")(.*?区)");
+const RE_GUN_CITY = /^(.*?郡)(.+?[市区町村])/;
+const RE_CITY = /^(.+?[市区町村郡])/;
+
+const LABELS = {
+  city_level: "市区町村（町字なし）",
+  exact: "町字完全一致",
+  boundary_exact: "行政区再編_町字完全一致",
+  town_prefix: "町名前置一致",
+  boundary_town_prefix: "行政区再編_町名前置一致",
+  fuzzy: "大字レベル部分一致",
+  boundary_fuzzy: "行政区再編_大字レベル部分一致",
+  postal_town: "郵便番号＋町名一致（京都市）",
+  postal_only: "郵便番号一致（京都市）",
+  same_name: "判別不可（同名の町丁目が複数）",
+  ambiguous_tie: "判別不可（候補が同点）",
+  city_level_none: "判別不可（市区町村のみ・該当行なし）",
+  no_match: "未マッチ",
+  empty: "住所空欄",
+};
+const MATCHED_KINDS = new Set(["city_level", "exact", "boundary_exact", "town_prefix", "boundary_town_prefix", "fuzzy", "boundary_fuzzy", "postal_town", "postal_only"]);
+const KYOTO_N = normalizeAddress("京都府京都市");
+const POSTAL_ONLY_SCORE = 0.85;
+const GRADE_UNKNOWN = "不明";
+// E列「一致度」の分類（集計表示・説明シートの並び順）
+const CHECK_NONE = "確認不要", CHECK_USUAL = "通常は確認不要", CHECK_ADVISED = "確認推奨", CHECK_REQUIRED = "要確認";
+const GRADE_INFO = [
+  { name: "完全一致", check: CHECK_NONE,
+    meaning: "住所の表記ゆれ（全角/半角、旧字体、漢数字、「大字」の有無、ヶ/ケ など）を除くと、PAREAの町丁目と完全に一致しました。京都市の同名町を郵便番号で判別した場合や、新しい区名を旧区名に読み替えた場合もここに含みます（備考に記載）。",
+    example: "北海道札幌市中央区旭ケ丘一丁目 → 旭ケ丘１丁目" },
+  { name: "町名一致（丁目なし）", check: CHECK_USUAL,
+    meaning: "入力住所には丁目が書かれていますが、PAREAではその町が丁目に分かれていないため、町全体の行に紐づけました。",
+    example: "静岡県沼津市東間門二丁目 → 東間門" },
+  { name: "町名一致（丁目未記載）", check: CHECK_USUAL,
+    meaning: "入力住所に丁目が書かれていませんが、PAREAにはその町の丁目が1つしかないため、その丁目に紐づけました。",
+    example: "佐賀県西松浦郡有田町稗古場 → 稗古場１丁目" },
+  { name: "町名一致（通り名あり）", check: CHECK_USUAL,
+    meaning: "京都市の通り名表記（〇〇通△△上ル・下ル・東入・西入）を除いた町名部分で一致しました。",
+    example: "京都府京都市下京区四条通烏丸東入長刀鉾町 → 長刀鉾町" },
+  { name: "町名一致（前置町名の違い）", check: CHECK_ADVISED,
+    meaning: "一方にだけ、合併前の町名や地区名が前に付いている違いを除いて一致しました。同じ名前の字が別の地区にもある場合があるため、念のため確認してください。",
+    example: "京都府京丹後市吉原 → 峰山町　吉原" },
+  { name: "町名一致（表記ゆれ）", check: CHECK_ADVISED,
+    meaning: "括弧書きの注記、「町」「村」「新田」等の有無、「・」で併記された字名などの違いを除いて一致しました。",
+    example: "高知県高知市長浜（その二） → 長浜" },
+  { name: "大字一致（小字・地割なし）", check: CHECK_USUAL,
+    meaning: "入力住所は大字の下の小字・地割まで書かれていますが、PAREAは大字単位のため、その大字に紐づけました（大字全体の値になる点に注意）。",
+    example: "山形県鶴岡市下川字五百刈 → 下川" },
+  { name: "市区町村のみ一致", check: CHECK_REQUIRED,
+    meaning: "入力住所に町丁目の記載がないため、PAREAの市区町村全体の行（住所コード末尾が Z99999 など）に紐づけました。町丁目は特定されていません。",
+    example: "北海道札幌市中央区 → （町丁目なし）01101Z99999" },
+  { name: "郵便番号のみ一致", check: CHECK_ADVISED,
+    meaning: "京都市の住所で町名を読み取れませんでしたが、郵便番号に対応する町が1つだけだったため、その町に紐づけました。",
+    example: "〒600-8399 京都府京都市下京区油小路通 → 丸屋町" },
+  { name: "手動で紐づけ", check: "目視確認済み",
+    meaning: "ツール画面で候補を目視確認し、手動で紐づけました（または自動の紐づけ先を手動で変更しました）。",
+    example: "京都府京都市下京区丸屋町 → 候補から 26106xxxxxx 丸屋町 を選択" },
+  { name: GRADE_UNKNOWN, check: CHECK_REQUIRED,
+    meaning: "紐づけ先を1つに決められなかったため、A～D列を空欄にしました。下の「「不明」になる主な理由」を参考に、手作業で確認してください。",
+    example: "京都府京都市下京区丸屋町（郵便番号なし。下京区に丸屋町が3つある）" },
+];
+const GRADES = GRADE_INFO.map((g) => g.name);
+const NOTE_INFO = [
+  ["同市区に同一町丁目あり", "同じ市区町村（政令指定都市は区）に、同じ名前の町丁目が複数あります（京都市に多い）。京都市で郵便番号から判別できた場合は紐づけ、判別できない場合は「不明」にしています。"],
+  ["郵便番号で判別", "郵便番号の列（または住所先頭の〒）を使って、同じ名前の町丁目の中から紐づけ先を決めました。"],
+  ["新区名を旧区名に読み替えて照合", "PAREAは区の再編（例: 浜松市中央区 → 中区 など）前の区名のため、旧区名に読み替えて照合しました。"],
+  ["（KEY_CODEの列名）で判別", "同じ名前の町丁目が複数あるため、入力のKEY_CODE（APSコード・住所コード）と、国勢調査の町字とPAREAの対応表から紐づけ先を決めました。"],
+  ["（世帯数等の列名）が近い方を選択", "同じ名前の町丁目が複数あり、KEY_CODEで決められなかったため、入力の世帯数・配布見込み数にPAREAの配達可能箇所数が最も近い方を選びました。念のため確認してください。"],
+  ["複数の町丁目に紐づけ（1/2）", "ツール画面で1つの住所を複数の町丁目に紐づけました。1件目は元の行に、2件目以降は元の行のすぐ下に追加した行に書いています（追加した行は元データの列が空欄です）。"],
+  ["複数の町丁目に紐づけ（2/2）・元データは○行目", "上記で追加した行です。元データは記載の行にあります。"],
+];
+const GRADE_MANUAL = "手動で紐づけ";
+const UNKNOWN_REASONS = [
+  "PAREAに同じ名前の町丁目が見つからない（町名の変更、誤記、PAREAに無い町名など）",
+  "丁目が書かれておらず、PAREAでは複数の丁目に分かれている（例: 東京都中野区上高田 → 上高田１～５丁目のどれか決められない）",
+  "同じ市区に同じ町名が複数あり、郵便番号（京都市）・KEY_CODE・世帯数（配布見込み数）のいずれでも判別できない（備考に「同市区に同一町丁目あり」と記載）",
+  "市区町村名しか書かれておらず、PAREAにその市区町村全体の行がない",
+  "住所欄が空欄",
+];
+const CHECK_FILL = { [CHECK_ADVISED]: "FFFFF2CC", [CHECK_REQUIRED]: "FFF8CBAD" };
+
+// 郵便番号を7桁の数字にする（数値セルで先頭0が落ちた6桁も補う）。区一括の「〇〇〇-0000」は町を特定しないので使わない
+function normalizePostal(v) {
+  let d = String(v ?? "").normalize("NFKC").replace(/\D/g, "");
+  if (d.length === 6) d = "0" + d;
+  return d.length === 7 && !d.endsWith("0000") ? d : "";
+}
+// KEY_CODE（国勢調査の町丁目コード）。数値セルで先頭0が落ちた場合も引けるよう、0を補った形も試す
+function keyCodeVariants(v) {
+  const d = String(v ?? "").normalize("NFKC").replace(/\D/g, "");
+  if (d.length < 8) return [];
+  return d.length % 2 === 0 ? [d, "0" + d] : [d];
+}
+// 世帯数・配布見込み数（カンマ区切り・全角も可）。数値でなければ null
+function parseCount(v) {
+  const t = String(v ?? "").normalize("NFKC").replace(/[,\s]/g, "");
+  if (t === "") return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+// 住所の先頭に付いた郵便番号（例: 〒600-8399 京都府…）
+const RE_LEADING_POSTAL = /^\s*〒?\s*([0-9０-９]{3})\s*[-－‐ー−]?\s*([0-9０-９]{4})(?![0-9０-９])\s*/;
+
+function commonPrefixLen(a, b) {
+  const n = Math.min(a.length, b.length);
+  let i = n;
+  for (let j = 0; j < n; j++) if (a[j] !== b[j]) { i = j; break; }
+  // 「南2条」と「南28条」のように数字列の途中で一致が切れた場合は数字列の先頭まで戻す
+  while (i > 0 && isDigit(a[i - 1])) i--;
+  return i;
+}
+
+// rapidfuzz.fuzz.ratio 相当（Indel距離ベースの類似度 0～1）
+function indelRatio(a, b) {
+  const la = a.length, lb = b.length;
+  if (la + lb === 0) return 1;
+  if (!la || !lb) return 0;
+  let prev = new Uint16Array(lb + 1), cur = new Uint16Array(lb + 1);
+  for (let i = 1; i <= la; i++) {
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= lb; j++) {
+      cur[j] = ca === b.charCodeAt(j - 1) ? prev[j - 1] + 1 : (prev[j] > cur[j - 1] ? prev[j] : cur[j - 1]);
+    }
+    [prev, cur] = [cur, prev];
+  }
+  return (2 * prev[lb]) / (la + lb);
+}
+
+function stripChome(s) {
+  const m = RE_CHOME_SUFFIX.exec(s);
+  return m ? [s.slice(0, m.index), m[1]] : [s, null];
+}
+
+function directionPrefixMismatch(restShorter, restLonger) {
+  const extra = restLonger.slice(0, restLonger.length - restShorter.length);
+  return DIRECTION_CHARS.some((c) => extra.includes(c));
+}
+
+function isGenericSuffix(extra) {
+  if (GENERIC_SUFFIX_WORDS.includes(extra)) return true;
+  if (GENERIC_SUFFIX_TAILS.some((t) => extra.endsWith(t))) return true;
+  if (RE_BLOCK_DESIGNATOR.test(extra)) return true;
+  return extra.includes("総称") || extra.includes("総稱");
+}
+
+class PareaMatcher {
+  constructor(data) {
+    this.exact = new Map();        // 正規化住所 → [entry]
+    this.prefKeys = [];            // 正規化都道府県名（長い順）
+    this.prefRaw = new Map();      // 正規化都道府県名 → 表記
+    this.cityKeys = new Map();     // 正規化都道府県名 → [[正規化市区町村キー, city]]（長い順）
+    this.globalCity = new Map();   // 正規化市区町村キー → [city]（都道府県省略時の推定用）
+    this.boundary = new Map();     // 正規化都道府県名 → [{old, town, newCity}]
+    this.count = 0;
+    this.codeIndex = new Map();    // 住所コード → entry
+    this.postal = new Map();       // 郵便番号 → [entry]（京都市郵便番号対応表の採用行）
+    this.postalPartial = new Set(data.kyotoPostalPartial || []);  // 同名町の一部を除外した郵便番号
+    this.keyCodeMap = new Map(data.keyCodeMap || []);   // 同名町丁目: 国勢調査KEY_CODE → PAREA住所コード
+    this.dupCounts = data.dupCounts || {};              // 同名町丁目の配達可能箇所数（住所コード → 件数）
+
+    for (const p of PREFS) { const n = normalizeAddress(p); this.prefRaw.set(n, p); this.cityKeys.set(n, []); }
+    this.prefKeys = [...this.prefRaw.keys()].sort((a, b) => b.length - a.length);
+
+    const aliasCount = new Map();
+    const pendingAlias = [];
+    for (const [c5, pref, cityName, body, extraAliases] of data.cities) {
+      const prefN = normalizeAddress(pref);
+      const cityN = normalizeAddress(cityName);
+      const city = { c5, pref, city: cityName, prefN, cityN, entries: [], cityLevel: [] };
+      const head = prefN + cityN;
+      for (const line of body.split("\n")) {
+        const tab = line.indexOf("\t");
+        if (tab < 0) continue;
+        const code = c5 + line.slice(0, tab);
+        const town = line.slice(tab + 1);
+        if (!town) { const cl = { code, town, city }; city.cityLevel.push(cl); this.codeIndex.set(code, cl); continue; }
+        let norm = normalizeAddress(pref + cityName + town);
+        let tn;
+        if (norm.startsWith(head)) tn = norm.slice(head.length);
+        else { tn = normalizeAddress(town); norm = head + tn; }
+        const entry = { code, town, norm, tn, city };
+        this.codeIndex.set(code, entry);
+        city.entries.push(entry);
+        const list = this.exact.get(norm);
+        if (list) list.push(entry); else this.exact.set(norm, [entry]);
+        this.count++;
+      }
+      // 市区町村レベル行は Z99999 → Z98000 → その他 の順で優先
+      city.cityLevel.sort((a, b) => this._cityLevelRank(a.code) - this._cityLevelRank(b.code));
+      const keys = this.cityKeys.get(prefN);
+      if (!keys) continue;
+      keys.push([cityN, city]);
+      this._addGlobal(cityN, city);
+      // 別名も受け付ける（都道府県内で一意な場合のみ）:
+      //  - 郡名を省略した表記（例: 厚岸郡浜中町 → 浜中町）
+      //  - 国勢調査マスタ側の名称（例: 三宅島三宅村 → 三宅村、須惠町 → 須恵町）
+      const aliases = new Set((extraAliases || []).map(normalizeAddress));
+      for (const name of [cityN, ...aliases]) {
+        const m = /^.+?郡(.+)$/.exec(name);
+        if (m) aliases.add(m[1]);
+      }
+      aliases.delete(cityN);
+      for (const a of aliases) {
+        const k = prefN + "||" + a;
+        aliasCount.set(k, (aliasCount.get(k) || 0) + 1);
+        pendingAlias.push([prefN, a, city]);
+      }
+    }
+    for (const [prefN, alias, city] of pendingAlias) {
+      const keys = this.cityKeys.get(prefN);
+      if (aliasCount.get(prefN + "||" + alias) === 1 && !keys.some(([k]) => k === alias)) {
+        keys.push([alias, city]);
+        this._addGlobal(alias, city);
+      }
+    }
+    for (const keys of this.cityKeys.values()) keys.sort((a, b) => b[0].length - a[0].length);
+    this.globalKeys = [...this.globalCity.keys()].sort((a, b) => b.length - a.length);
+
+    for (const [pref, oldCity, town, newCity] of (data.boundary || [])) {
+      const prefN = normalizeAddress(pref);
+      if (!this.boundary.has(prefN)) this.boundary.set(prefN, []);
+      this.boundary.get(prefN).push({ old: normalizeAddress(oldCity), town: normalizeAddress(town), newCity: normalizeAddress(newCity) });
+    }
+
+    for (const [postal, code] of (data.kyotoPostal || [])) {
+      const e = this.codeIndex.get(code);
+      if (!e) continue;
+      const list = this.postal.get(postal);
+      if (!list) this.postal.set(postal, [e]);
+      else if (!list.includes(e)) list.push(e);
+    }
+  }
+
+  _cityLevelRank(code) { return code.endsWith("Z99999") ? 0 : code.endsWith("Z98000") ? 1 : 2; }
+
+  _addGlobal(key, city) {
+    const l = this.globalCity.get(key);
+    if (l) l.push(city); else this.globalCity.set(key, [city]);
+  }
+
+  // 正規化住所を 都道府県 / 市区町村 に分解する。PAREAに存在する市区町村名の最長一致を優先し、
+  // 見つからない場合は正規表現（KEY_CODE版 parse_pref_city と同等）で市区町村部分だけ推定する。
+  resolve(norm) {
+    let prefN = this.prefKeys.find((p) => norm.startsWith(p)) || "";
+    let rest = prefN ? norm.slice(prefN.length) : norm;
+    let city = null, consumed = 0;
+    if (prefN) {
+      for (const [k, c] of this.cityKeys.get(prefN)) if (rest.startsWith(k)) { city = c; consumed = k.length; break; }
+    } else {
+      // 都道府県の記載がない場合、市区町村名が全国で一意なら都道府県を補う
+      for (const k of this.globalKeys) {
+        if (rest.startsWith(k)) {
+          const l = this.globalCity.get(k);
+          if (l.length === 1) { city = l[0]; consumed = k.length; prefN = city.prefN; }
+          break;
+        }
+      }
+    }
+    if (city) {
+      const after = rest.slice(consumed);
+      return { norm: city.prefN + city.cityN + after, prefN: city.prefN, cityN: city.cityN, city, after };
+    }
+    let cityN = "";
+    const m = RE_WARD.exec(rest) || RE_GUN_CITY.exec(rest) || RE_CITY.exec(rest);
+    if (m) cityN = m.slice(1).join("");
+    return { norm, prefN, cityN, city: null, after: rest.slice(cityN.length) };
+  }
+
+  // 行政区再編・境界変更（boundary_change_table）: 旧市区町村名＋町字 → 現行（PAREA側）の市区町村名
+  convertBoundary(r) {
+    const list = this.boundary.get(r.prefN);
+    if (!list) return null;
+    const rest = r.norm.slice(r.prefN.length);
+    for (const b of list) {
+      let s = rest;
+      if (!s.startsWith(b.old)) {
+        const m = /^.+?郡(.*)$/.exec(s);
+        if (!m || !m[1].startsWith(b.old)) continue;
+        s = m[1];
+      }
+      const after = s.slice(b.old.length);
+      if (after.startsWith(b.town)) return r.prefN + b.newCity + after;
+    }
+    return null;
+  }
+
+  scorePool(norm, pool, r) {
+    const scored = this.scoreRows(norm, pool);
+    const [bestScore, best] = scored[0];
+    let [calibrated, kind] = this.calibrate(norm, best, bestScore, r);
+
+    if (kind !== "exact" && scored.length > 1) {
+      const tied = new Set();
+      for (const [s, row] of scored) { if (s !== bestScore) break; tied.add(row.norm); }
+      if (tied.size > 1) { calibrated = Math.min(calibrated, bestScore * 0.5); kind = "ambiguous_tie"; }
+    }
+    // PAREAでは同じ表記の町丁目に別コードが振られている（京都市の同名町など）。テキストだけでは
+    // どれか決められないため判別不可とする。
+    let baseKind = null;
+    if (kind !== "ambiguous_tie" && scored.filter(([, row]) => row.norm === best.norm).length > 1) { baseKind = kind; kind = "same_name"; }
+    return { best, score: calibrated, kind, baseKind };
+  }
+
+  // 候補ごとの類似度（降順）
+  scoreRows(norm, pool) {
+    const [baseNorm, chomeNorm] = stripChome(norm);
+    const scored = [];
+    for (const row of pool) {
+      const cand = row.norm;
+      const ratio = indelRatio(norm, cand);
+      const cp = commonPrefixLen(norm, cand);
+      const bonus = Math.min(cp / Math.max(norm.length, 1), 0.3);
+      let score = ratio * 0.7 + bonus * 0.3;
+      const restN = norm.slice(cp), restC = cand.slice(cp);
+      if (cand !== norm) {
+        if (cand.startsWith(norm)) {
+          score = Math.max(score, 0.9);   // マスタ側に丁目等の付加情報があるだけ
+        } else if (norm.startsWith(cand)) {
+          const leftover = norm.slice(cand.length);
+          if (RE_SUB_AREA.test(leftover)) {
+            score = Math.max(score, SUB_AREA_SCORE);  // 大字＋小字/地割 の入力 vs PAREAの大字
+          } else if (leftover && isDigit(leftover[0])) {
+            const [bl, cl] = stripChome(norm);
+            if (cl && bl === cand) score = Math.max(score, 0.88);  // 丁目付き入力 vs 丁目なし大字
+            else score *= 0.3;                                    // 番地をそぎ落とした粗い一致
+          } else if (leftover === "町" || leftover === "村") {
+            score = Math.max(score, 0.9);
+          }
+        } else if (restN && restC.includes("・") && restC.split("・").includes(restN)) {
+          score = Math.max(score, 0.92);
+        } else if (restC && restN.includes("・") && restN.split("・").includes(restC)) {
+          score = Math.max(score, 0.92);
+        } else if (restN.length >= 2 && restC.endsWith(restN) && !directionPrefixMismatch(restN, restC)) {
+          score = Math.max(score, 0.88);  // マスタ側に別の町名が前置
+        } else if (restC.length >= 2 && restN.endsWith(restC) && !directionPrefixMismatch(restC, restN)) {
+          score = Math.max(score, 0.88);  // 入力側に別の町名・通り名が前置
+        }
+      }
+      if (chomeNorm) {
+        const [bc, cc] = stripChome(cand);
+        if (cc && baseNorm === bc && cc !== chomeNorm) score *= 0.5;  // 同じ大字で丁目違い
+      }
+      scored.push([score, row]);
+    }
+    scored.sort((a, b) => b[0] - a[0]);
+    return scored;
+  }
+
+  // 画面で目視確認するための候補（似ている順、最大limit件）。auto は自動照合の結果
+  candidates(raw, postalRaw, auto, limit = 8) {
+    let text = String(raw ?? "");
+    let postal = normalizePostal(postalRaw);
+    const pm = RE_LEADING_POSTAL.exec(text);
+    if (pm) { text = text.slice(pm[0].length); if (!postal) postal = normalizePostal(pm[1] + pm[2]); }
+    const norm0 = normalizeAddress(text);
+    const out = new Map();
+    const add = (e, s) => { if (e && !out.has(e.code)) out.set(e.code, { entry: e, score: Math.min(1, s) }); };
+    if (auto && auto.entry && MATCHED_KINDS.has(auto.kind)) add(auto.entry, auto.score ?? 1);
+    if (auto && auto.entry && auto.kind === "same_name") for (const e of this.exact.get(auto.entry.norm) || []) add(e, auto.score ?? 1);
+    if (!norm0) return [...out.values()];
+    let r = this.resolve(norm0);
+    if (r.city && !r.after) r.city.cityLevel.forEach((e) => add(e, 1));
+    const conv = this.convertBoundary(r);
+    if (conv && conv !== r.norm) r = this.resolve(conv);
+    if (postal && this.isKyoto(r)) for (const e of this.postal.get(postal) || []) add(e, POSTAL_ONLY_SCORE);
+    const pool = this.pool(r);
+    if (pool.length && r.after) {
+      for (const [s, e] of this.scoreRows(r.norm, pool)) {
+        if (out.size >= limit) break;
+        add(e, s);
+      }
+    }
+    return [...out.values()];
+  }
+
+  // 町名で探す（市区町村が分かればその中、都道府県だけならその中、どちらも無ければ全国）
+  search(raw, query, limit = 30) {
+    const q = normalizeAddress(query);
+    if (!q) return [];
+    const norm0 = normalizeAddress(String(raw ?? "").replace(RE_LEADING_POSTAL, ""));
+    const r = norm0 ? this.resolve(norm0) : { city: null, prefN: "" };
+    const pool = r.city ? r.city.entries : (r.prefN ? this.pool(r) : this.codeIndex.values());
+    const hits = [];
+    for (const e of pool) {
+      if (!e.tn) continue;
+      if (e.norm.includes(q)) { hits.push(e); if (hits.length >= limit) break; }
+    }
+    return hits;
+  }
+
+  calibrate(norm, best, raw, r) {
+    if (norm === best.norm) return [1.0, "exact"];
+    const [bn, cn] = stripChome(norm);
+    const [bb, cb] = stripChome(best.norm);
+    if (bn === bb && (cn === null || cb === null || cn === cb)) return [0.95, "fuzzy"];
+    const afterN = norm.slice(r.prefN.length + r.cityN.length);
+    const afterB = best.tn;
+    if (afterN && afterB && afterN.split("丁目")[0] === afterB.split("丁目")[0]) return [0.85, "fuzzy"];
+    if (r.prefN === best.city.prefN && r.cityN === best.city.cityN) {
+      if (afterB.includes("・") && afterB.split("・").includes(afterN)) return [0.9, "fuzzy"];
+      if (afterN.includes("・") && afterN.split("・").includes(afterB)) return [0.9, "fuzzy"];
+    }
+    const common = commonPrefixLen(norm, best.norm);
+    const restN = norm.slice(common), restB = best.norm.slice(common);
+    if (!restB && RE_SUB_AREA.test(restN)) return [SUB_AREA_SCORE, "fuzzy"];
+    if (!restB && isGenericSuffix(restN)) return [0.9, "fuzzy"];
+    if (!restN && isGenericSuffix(restB)) return [0.9, "fuzzy"];
+    if (restN.length >= 2 && restB.endsWith(restN) && restB.length > restN.length && !directionPrefixMismatch(restN, restB)) return [0.88, "town_prefix"];
+    if (restB.length >= 2 && restN.endsWith(restB) && restN.length > restB.length && !directionPrefixMismatch(restB, restN)) return [0.88, "town_prefix"];
+    return [raw * 0.9, "fuzzy"];
+  }
+
+  isKyoto(r) { return r.city ? r.city.c5.startsWith("261") : r.norm.startsWith(KYOTO_N); }
+
+  // 京都市の同名町対策: 郵便番号に対応するPAREA町丁目（京都市郵便番号対応表）の中から、
+  // 住所の町名（通り名住所なら「上ル/下ル/東入/西入」の後ろ）と一致するものが1件だけなら確定する。
+  matchKyotoPostal(r, cands) {
+    // 住所の町名部分そのもの（完全一致扱い）と、通り名を除いた町名（町名一致扱い）を分けて照合する
+    const strip = (t) => t.replace(/(\D)\d[\d番地号の-]*$/, "$1");   // 末尾の番地を除いた町名
+    const plain = new Set(r.after ? [r.after, strip(r.after)] : []);
+    const st = this.kyotoStreetTown(r);
+    const street = new Set(st ? [st, strip(st)] : []);
+    const exact = new Set(), byStreet = new Set(), prefixed = new Set();
+    for (const e of cands) {
+      if (plain.has(e.tn)) exact.add(e);
+      else if (street.has(e.tn)) byStreet.add(e);
+      else if (e.tn.length >= 2 && [...plain].some((t) => t.length > e.tn.length && t.endsWith(e.tn))) prefixed.add(e);  // 通り名等が前置
+    }
+    if (exact.size === 1) return { kind: "postal_town", entry: [...exact][0], score: 1 };
+    if (exact.size) return null;
+    if (byStreet.size === 1) return { kind: "postal_town", entry: [...byStreet][0], score: 0.95 };
+    if (byStreet.size) return null;
+    if (prefixed.size === 1) return { kind: "postal_town", entry: [...prefixed][0], score: 0.95 };
+    return null;
+  }
+
+  kyotoStreetTown(r) {
+    if (!this.isKyoto(r)) return null;
+    let end = -1;
+    for (const m of r.after.matchAll(/(?:東入|西入|上|下|入)[るル]?/g)) {
+      if (/^(?:東入|西入)/.test(m[0]) || /[るル]$/.test(m[0])) end = m.index + m[0].length;
+    }
+    if (end < 0) return null;
+    const t = r.after.slice(end).replace(/(\D)\d[\d番地号の-]*$/, "$1");
+    return t || null;
+  }
+
+  pool(r) {
+    if (r.city) return r.city.entries;
+    if (!r.prefN) return [];
+    const out = [];
+    for (const [, c] of this.cityKeys.get(r.prefN)) out.push(...c.entries);
+    return [...new Set(out)];
+  }
+
+  // 照合して、E列「一致度」の分類（grade）とG列「備考」（note）を付ける
+  // opts: { postal, keyCode, count, keyLabel, countLabel }（いずれも任意。Excelの該当列の値と列名）
+  match(raw, opts = {}) {
+    const ctx = {};
+    let res = this._match(raw, opts.postal, ctx);
+    if (res.kind === "same_name") res = this.resolveSameName(res, opts);
+    res.grade = this.grade(res, ctx.r);
+    res.note = this.note(res);
+    return res;
+  }
+
+  grade(res, r) {
+    if (!MATCHED_KINDS.has(res.kind)) return GRADE_UNKNOWN;
+    switch (res.kind) {
+      case "city_level": return "市区町村のみ一致";
+      case "postal_only": return "郵便番号のみ一致";
+      case "exact": case "boundary_exact": return "完全一致";
+      case "postal_town": return res.score >= 1 ? "完全一致" : "町名一致（通り名あり）";
+      case "town_prefix": case "boundary_town_prefix":
+        return res.detail === "street" ? "町名一致（通り名あり）" : "町名一致（前置町名の違い）";
+    }
+    // 大字レベル部分一致の内訳
+    const n = r ? r.norm : "", b = res.entry.norm;
+    const [bn, cn] = stripChome(n), [bb, cb] = stripChome(b);
+    if (bn === bb && cn && !cb) return "町名一致（丁目なし）";        // 入力は丁目あり、PAREAは丁目区分なし
+    if (bn === bb && !cn && cb) return "町名一致（丁目未記載）";      // 入力に丁目が無く、PAREAの該当が1丁目分だけ
+    if (n.startsWith(b) && RE_SUB_AREA.test(n.slice(b.length))) return "大字一致（小字・地割なし）";
+    return "町名一致（表記ゆれ）";
+  }
+
+  note(res) {
+    const notes = [];
+    const e = res.entry;
+    // 同じ市区町村（政令市は区）に同じ町名が複数ある町丁目（紐づいた行も、判別できず不明になった行も）
+    if (e && (this.exact.get(e.norm) || []).length > 1 &&
+        (MATCHED_KINDS.has(res.kind) || res.kind === "same_name")) notes.push("同市区に同一町丁目あり");
+    if (res.kind === "postal_town" || res.kind === "postal_only") notes.push("郵便番号で判別");
+    if (res.via === "keycode") notes.push(`${res.viaLabel || "KEY_CODE"}で判別`);
+    if (res.via === "count") notes.push(`${res.viaLabel || "世帯数"}が近い方を選択`);
+    if (res.kind.startsWith("boundary_")) notes.push("新区名を旧区名に読み替えて照合");
+    return notes.join("／");
+  }
+
+  // 同名町丁目（同じ市区に同じ表記の町丁目が複数）を、①KEY_CODE（同名町丁目対応表・京都市郵便番号対応表）、
+  // ②入力の世帯数・配布見込み数にPAREAの配達可能箇所数が最も近い行、の順で1つに絞る。どちらも無ければ不明のまま。
+  resolveSameName(res, opts) {
+    if (!res.base) return res;   // 一致度が基準未満の候補は対象外
+    const cands = this.exact.get(res.entry.norm) || [res.entry];
+    const pick = (entry, via, viaLabel) => ({ ...res, kind: res.base, entry, via, viaLabel });
+    for (const kc of keyCodeVariants(opts.keyCode)) {
+      const code = this.keyCodeMap.get(kc);
+      const e = code && cands.find((c) => c.code === code);
+      if (e) return pick(e, "keycode", opts.keyLabel);
+    }
+    const n = parseCount(opts.count);
+    if (n !== null && cands.every((c) => c.code in this.dupCounts)) {
+      const scored = cands.map((c) => [Math.abs(Math.log((this.dupCounts[c.code] + 1) / (n + 1))), c]).sort((a, b) => a[0] - b[0]);
+      if (scored.length === 1 || scored[0][0] < scored[1][0]) return pick(scored[0][1], "count", opts.countLabel);
+    }
+    return res;
+  }
+
+  _match(raw, postalRaw, ctx) {
+    let text = String(raw ?? "");
+    let postal = normalizePostal(postalRaw);
+    const pm = RE_LEADING_POSTAL.exec(text);
+    if (pm) { text = text.slice(pm[0].length); if (!postal) postal = normalizePostal(pm[1] + pm[2]); }
+    const norm0 = normalizeAddress(text);
+    if (!norm0) return { kind: "empty" };
+    let r = this.resolve(norm0);
+    ctx.r = r;
+
+    // 市区町村（町字なし）
+    if (r.city && (!r.after || RE_NO_CHOME_MARKER.test(text))) {
+      const cl = r.city.cityLevel[0];
+      return cl ? { kind: "city_level", entry: cl, score: 1 } : { kind: "city_level_none" };
+    }
+
+    // 行政区再編（例: 浜松市中央区 → 浜松市中区）
+    let boundary = false;
+    const conv = this.convertBoundary(r);
+    if (conv && conv !== r.norm) { r = this.resolve(conv); boundary = true; ctx.r = r; }
+
+    // 京都市＋郵便番号: 郵便番号＋町名で同名町を判別（KEY_CODE版の postal_address に相当）
+    let postalCands = null;
+    if (postal && this.isKyoto(r)) {
+      postalCands = this.postal.get(postal) || [];
+      const pr = this.matchKyotoPostal(r, postalCands);
+      if (pr) return pr;
+    }
+
+    const res = this.matchText(r, boundary);
+    // テキストでは町が見つからず、郵便番号に対応するPAREA町丁目が1件だけならそれを採用する
+    // （同名複数・同点のときは、住所の町名と郵便番号の町が食い違っているので採用しない）
+    if (res.kind === "no_match" && postalCands && postalCands.length === 1 && !this.postalPartial.has(postal)) {
+      return { kind: "postal_only", entry: postalCands[0], score: POSTAL_ONLY_SCORE };
+    }
+    return res;
+  }
+
+  matchText(r, boundary) {
+    // 町字完全一致
+    const ex = this.exact.get(r.norm);
+    if (ex) {
+      if (ex.length > 1) return { kind: "same_name", base: boundary ? "boundary_exact" : "exact", entry: ex[0], score: 1 };
+      return { kind: boundary ? "boundary_exact" : "exact", entry: ex[0], score: 1 };
+    }
+
+    // 京都市の通り名住所（例: 四条通烏丸東入長刀鉾町）は「上ル/下ル/東入/西入」の後ろが町名。
+    // 通り名側の「東」「西」が方角とみなされて前置一致から外れるため、町名だけで照合する。
+    const st = this.kyotoStreetTown(r);
+    if (st) {
+      const list = this.exact.get(r.prefN + r.cityN + st);
+      if (list) {
+        if (list.length > 1) return { kind: "same_name", base: boundary ? "boundary_town_prefix" : "town_prefix", detail: "street", entry: list[0], score: 0.88 };
+        return { kind: boundary ? "boundary_town_prefix" : "town_prefix", entry: list[0], score: 0.88, detail: "street" };
+      }
+    }
+
+    // 住所成分マッチング（町名前置一致 / 大字レベル部分一致）
+    const pool = this.pool(r);
+    if (!pool.length) return { kind: "no_match" };
+    const { best, score, kind, baseKind } = this.scorePool(r.norm, pool, r);
+    if (kind === "same_name") {
+      const b = baseKind === "town_prefix" ? "town_prefix" : "fuzzy";
+      return { kind, base: score >= ACCEPT_THRESHOLD ? (boundary ? "boundary_" + b : b) : null, entry: best, score };
+    }
+    if (kind === "ambiguous_tie") return { kind, entry: best, score };
+    if (score < ACCEPT_THRESHOLD) return { kind: "no_match", entry: best, score };
+    const base = kind === "town_prefix" ? "town_prefix" : "fuzzy";
+    return { kind: boundary ? "boundary_" + base : base, entry: best, score };
+  }
+}
+
+// ===========================================================================
+// Excel 入出力
+// ===========================================================================
+const NEW_HEADERS = ["住所コード", "都道府県", "市区町村", "町丁目", "一致度", "重複", "備考", "→ここから元データ"];
+const HEADER_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } };  // 薄いオレンジ
+const NEW_WIDTHS = [14, 10, 16, 24, 24, 10, 24, 18];
+const ADDR_EXCLUDE = ["コード", "番号", "区分", "CODE", "code"];
+const ROLE_PRIMARY = [["pref", ["都道府県"]], ["city", ["市区町村", "市町村"]], ["town", ["町丁目", "町字", "町名", "大字", "字名"]], ["chome", ["丁目"]]];
+const ROLE_FALLBACK = [["pref", ["県"]], ["city", ["市", "区", "郡", "村"]], ["town", ["町", "字"]]];
+
+function cellText(cell) {
+  const v = cell.value;
+  if (v === null || v === undefined) return "";
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === "object") {
+    if (Array.isArray(v.richText)) return v.richText.map((t) => t.text).join("");
+    if ("result" in v) return v.result == null ? "" : (v.result instanceof Date ? v.result.toISOString().slice(0, 10) : String(v.result));
+    if ("text" in v) return String(v.text);
+    if ("error" in v) return "";
+    return "";
+  }
+  return String(v);
+}
+
+function detectAddressColumns(headers) {
+  const valid = headers.map((h, i) => ({ h: h.trim(), i })).filter((x) => x.h);
+  for (const name of ["住所", "地域名称"]) {
+    const hit = valid.find((x) => x.h === name);
+    if (hit) return [hit.i];
+  }
+  const usable = valid.filter((x) => !ADDR_EXCLUDE.some((k) => x.h.includes(k)));
+  const hit = usable.find((x) => x.h.includes("住所") || x.h.includes("地域名称"));
+  if (hit) return [hit.i];
+  const used = new Set(), assigned = {};
+  const pick = (kws) => usable.find((x) => !used.has(x.i) && kws.some((k) => x.h.includes(k)));
+  for (const [role, kws] of ROLE_PRIMARY) { const c = pick(kws); if (c) { assigned[role] = c.i; used.add(c.i); } }
+  for (const [role, kws] of ROLE_FALLBACK) { if (role in assigned) continue; const c = pick(kws); if (c) { assigned[role] = c.i; used.add(c.i); } }
+  if (["pref", "city", "town"].every((r) => r in assigned)) {
+    return ["pref", "city", "town", "chome"].filter((r) => r in assigned).map((r) => assigned[r]);
+  }
+  return [];
+}
+
+const TARGET_SHEET_NAME = "町丁目リスト";
+
+function getActiveSheet(wb) {
+  const sheets = wb.worksheets;
+  const idx = (wb.views && wb.views[0] && Number.isInteger(wb.views[0].activeTab)) ? wb.views[0].activeTab : 0;
+  return sheets[idx] || sheets[0] || null;
+}
+
+// 読み込むシート:「町丁目リスト」シートがあればそれ（アクティブでなくても）、無ければアクティブシート
+function getTargetSheet(wb) {
+  const named = wb.worksheets.find((w) => String(w.name).trim() === TARGET_SHEET_NAME);
+  return named ? { ws: named, why: `「${TARGET_SHEET_NAME}」シート` } : { ws: getActiveSheet(wb), why: "アクティブシート" };
+}
+
+// 元シートのフォント（名前・サイズ等）。1行目（列名）と2行目以降（データ）で最も多く使われているものを返す。
+// 書式の無いセルはブックの既定フォント（styles.xml の1つ目のフォント）で表示されているので、それを使う。
+function sheetFonts(ws, defaultFont) {
+  const pick = (f) => {
+    if (!f) return null;
+    const o = {};
+    for (const k of ["name", "size", "family", "charset", "scheme"]) if (f[k] !== undefined) o[k] = f[k];
+    return o.name || o.size ? o : null;
+  };
+  const base = pick(defaultFont) || null;
+  const mode = (fonts) => {
+    const cnt = new Map();
+    for (const f of fonts) { const k = JSON.stringify(f); cnt.set(k, (cnt.get(k) || 0) + 1); }
+    let best = null, n = 0;
+    for (const [k, c] of cnt) if (c > n) { best = k; n = c; }
+    return best ? JSON.parse(best) : null;
+  };
+  const collect = (r0, r1) => {
+    const out = [];
+    for (let r = r0; r <= r1; r++) {
+      ws.getRow(r).eachCell({ includeEmpty: false }, (c) => {
+        const f = pick(c.font);
+        if (f) out.push({ ...base, ...f });
+        else if (base) out.push(base);
+      });
+    }
+    return out;
+  };
+  const data = mode(collect(2, Math.min(ws.rowCount, 300))) || base;
+  const header = mode(collect(1, 1)) || data;
+  return { header, data };
+}
+
+// xl/styles.xml の1つ目のフォント（ブックの既定フォント）
+function parseDefaultFont(stylesXml) {
+  const m = /<fonts\b[^>]*>\s*(<font\b[^>]*\/>|<font\b[^>]*>[\s\S]*?<\/font>)/.exec(stylesXml || "");
+  if (!m) return null;
+  const xml = m[1];
+  const val = (tag) => { const t = new RegExp(`<${tag}\\b[^>]*\\bval="([^"]*)"`).exec(xml); return t ? t[1] : undefined; };
+  const font = {};
+  if (val("name") !== undefined) font.name = val("name");
+  if (val("sz") !== undefined) font.size = Number(val("sz"));
+  if (val("family") !== undefined) font.family = Number(val("family"));
+  if (val("charset") !== undefined) font.charset = Number(val("charset"));
+  if (val("scheme") !== undefined) font.scheme = val("scheme");
+  return { xml, font };
+}
+
+// Excel以外のツール（Open XML SDKなど）で作られたブックは、XMLのタグに「x:workbook」のような名前空間の接頭辞が付いていることがある。
+// Excelは問題なく開けるが、ExcelJSは接頭辞付きのタグを読めない（「sheets」を読めずにエラーになる）ため、接頭辞を外してから読み込む。
+const XLSX_NS = {
+  "http://schemas.openxmlformats.org/spreadsheetml/2006/main": true,
+  "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties": true,
+};
+async function unprefixXlsx(buf) {
+  if (!window.JSZip) return buf;
+  let zip;
+  try { zip = await JSZip.loadAsync(buf); } catch (e) { return buf; }   // ZIPでなければ（パスワード付きなど）そのままExcelJSに任せる
+  let changed = false;
+  for (const f of Object.values(zip.files)) {
+    if (f.dir || !/\.xml$/i.test(f.name)) continue;
+    let xml = await f.async("string");
+    const head = xml.slice(0, 4000);
+    // 文書のプロパティ（docProps/core.xml）は逆に、ExcelJSが「cp:」接頭辞付きのタグしか読めないので付ける
+    const CORE_NS = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
+    if (/^\uFEFF?\s*(?:<\?[\s\S]*?\?>\s*)?<coreProperties\b/.test(head) && head.includes(`xmlns="${CORE_NS}"`)) {
+      xml = xml.replace(/<(\/?)([A-Za-z_][\w.-]*)(?=[\s/>])/g, "<$1cp:$2").replace(`xmlns="${CORE_NS}"`, `xmlns:cp="${CORE_NS}"`);
+      zip.file(f.name, xml);
+      changed = true;
+      continue;
+    }
+    const m = /^\uFEFF?\s*(?:<\?[\s\S]*?\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<([A-Za-z_][\w.-]*):[A-Za-z_]/.exec(head);   // ルート要素の接頭辞
+    if (!m) continue;
+    const p = m[1];
+    const decl = new RegExp(`\\sxmlns:${p}="([^"]*)"`).exec(head);
+    if (!decl || !XLSX_NS[decl[1]]) continue;
+    if (/\sxmlns="/.test(head.slice(0, head.indexOf(">", m.index) + 1))) continue;   // 既定の名前空間が別にある場合は触らない
+    xml = xml.replace(new RegExp(`<(/?)${p}:`, "g"), "<$1").replace(new RegExp(`\\sxmlns:${p}="`), ' xmlns="');
+    zip.file(f.name, xml);
+    changed = true;
+  }
+  return changed ? zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }) : buf;
+}
+
+// ExcelJSは条件付き書式の表示形式（numFmt）を { id, formatCode } のオブジェクトで読み込むが、保存時は文字列として扱うため
+// 「[object Object]」と書き出してしまい、Excelで開けないファイルになる。保存前に文字列へ戻す。
+function fixConditionalNumFmts(wb) {
+  for (const ws of wb.worksheets) {
+    for (const cf of ws.conditionalFormattings || []) {
+      for (const rule of cf.rules || []) {
+        const nf = rule.style && rule.style.numFmt;
+        if (nf && typeof nf === "object") {
+          if (typeof nf.formatCode === "string") rule.style.numFmt = nf.formatCode;
+          else delete rule.style.numFmt;
+        }
+      }
+    }
+  }
+}
+
+async function readDefaultFont(buf) {
+  if (!window.JSZip) return null;
+  try {
+    const zip = await JSZip.loadAsync(buf);
+    const f = zip.file("xl/styles.xml");
+    return f ? parseDefaultFont(await f.async("string")) : null;
+  } catch (e) { return null; }
+}
+
+// ExcelJSは保存時に既定フォントをCalibri 11にしてしまうため、元ブックの既定フォントに戻す
+// （書式の無いセル・これから入力するセルの見た目を元ブックと同じにする）
+// あわせて、ExcelJSが書き出すとExcelで開けなくなるシートの箇所を直す（finalizeSheetXml）
+async function restoreDefaultFont(buf, def) {
+  if (!window.JSZip) return buf;
+  const zip = await JSZip.loadAsync(buf);
+  let changed = false;
+  const f = zip.file("xl/styles.xml");
+  if (f && def) {
+    const xml = await f.async("string");
+    const out = xml.replace(/(<fonts\b[^>]*>\s*)(<font\b[^>]*\/>|<font\b[^>]*>[\s\S]*?<\/font>)/, (_, head) => head + def.xml);
+    if (out !== xml) { zip.file("xl/styles.xml", out); changed = true; }
+  }
+  for (const w of Object.values(zip.files)) {
+    if (w.dir || !/^xl\/worksheets\/[^/]+\.xml$/.test(w.name)) continue;
+    const xml = await w.async("string");
+    const out = finalizeSheetXml(xml);
+    if (out !== xml) { zip.file(w.name, out); changed = true; }
+  }
+  return changed ? zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }) : buf;
+}
+
+const MAX_COL = 16384;   // Excelの最終列（XFD）
+function finalizeSheetXml(xml) {
+  // 1) 列を右へずらすと「～最終列」の列設定が16384列を超える → 最終列で止める（超えた分しか無い設定は消す）
+  xml = xml.replace(/<cols>([\s\S]*?)<\/cols>/, (all, inner) => {
+    const cols = inner.replace(/<col\b[^>]*\/>/g, (col) => {
+      const min = Number((/\bmin="(\d+)"/.exec(col) || [])[1]), max = Number((/\bmax="(\d+)"/.exec(col) || [])[1]);
+      if (min > MAX_COL) return "";
+      return max > MAX_COL ? col.replace(/\bmax="\d+"/, `max="${MAX_COL}"`) : col;
+    });
+    return /<col\b/.test(cols) ? `<cols>${cols}</cols>` : "";
+  });
+  // 2) sheetPr の子要素は tabColor → outlinePr → pageSetUpPr の順でないとExcelで開けない（ExcelJSは逆順に書くことがある）
+  xml = xml.replace(/(<sheetPr\b[^>]*>)([\s\S]*?)(<\/sheetPr>)/, (all, open, inner, close) => {
+    const pick = (tag) => (new RegExp(`<${tag}\\b[^>]*?(?:/>|>[\\s\\S]*?</${tag}>)`).exec(inner) || [""])[0];
+    const parts = ["tabColor", "outlinePr", "pageSetUpPr"].map(pick);
+    const rest = parts.reduce((s, p) => (p ? s.replace(p, "") : s), inner);
+    return open + parts.join("") + rest + close;
+  });
+  return xml;
+}
+
+const RE_LOOKS_ADDRESS = new RegExp("^(" + PREFS.join("|") + ").+[市区町村郡]");
+
+// 読み込むシートにデータがあり、1行目がカラム名であることを確認する（why: 「町丁目リスト」シート / アクティブシート）
+function validateSheet(ws, why = "アクティブシート") {
+  if (!ws) return { error: "ブックにシートがありません。" };
+  const where = why.startsWith("アクティブ") ? `${why}「${ws.name}」` : why;
+  if (!ws.actualRowCount) return { error: `${where}にデータがありません。` + (why.startsWith("アクティブ") ? `住所の入ったシートを「${TARGET_SHEET_NAME}」という名前にするか、そのシートを開いた状態で保存してから読み込んでください。` : "") };
+  const ncol = ws.columnCount;
+  const headerRow = ws.getRow(1);
+  const headers = [];
+  const bad = [];
+  for (let c = 1; c <= ncol; c++) {
+    const cell = headerRow.getCell(c);
+    const slave = cell.isMerged && cell.master && cell.master !== cell;   // 結合セルの2つ目以降
+    const v = slave ? null : cell.value;
+    const t = slave ? "" : cellText(cell).trim();
+    headers.push(t);
+    if (t && (typeof v === "number" || v instanceof Date || (v && typeof v === "object" && (typeof v.result === "number" || v.result instanceof Date)))) bad.push(`${cell.address}（数値/日付: ${t}）`);
+    else if (t.length > 6 && RE_LOOKS_ADDRESS.test(t)) bad.push(`${cell.address}（住所データ: ${t}）`);
+  }
+  if (!headers.some((h) => h)) return { error: `${where}の1行目が空です。1行目に列名（「住所」など）を入れてください。` };
+  if (bad.length) return { error: `${where}の1行目が列名ではない可能性があります:\n` + bad.slice(0, 5).join("\n") + "\n1行目に列名（「住所」など）、2行目以降にデータを入れてください。" };
+  if (ws.rowCount < 2) return { error: `${where}にデータ行（2行目以降）がありません。` };
+  const warnings = [];
+  const seen = new Set();
+  headers.forEach((h, i) => {
+    if (!h) return;
+    if (seen.has(h)) warnings.push(`カラム名「${h}」が重複しています`);
+    seen.add(h);
+  });
+  if (headers.includes(NEW_HEADERS[0]) && headers.includes(NEW_HEADERS[NEW_HEADERS.length - 1])) warnings.push(`すでにこのツールの出力列があるようです（さらに${NEW_HEADERS.length}列追加されます）`);
+  return { headers, warnings };
+}
+
+function colLetter(n) { let s = ""; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function colNumber(s) { let n = 0; for (const ch of s) n = n * 26 + (ch.charCodeAt(0) - 64); return n; }
+function shiftRef(ref, by) {
+  return String(ref).replace(/(\$?)([A-Z]{1,3})(\$?)(\d+)/g, (_, d1, col, d2, row) => d1 + colLetter(colNumber(col) + by) + d2 + row);
+}
+
+// 同じシート内のセル参照（シート名の付かない A1 / $A$1 形式）だけを列シフトする
+function shiftFormula(f, by) {
+  return f.replace(/(^|[^A-Za-z0-9_.!'"$])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_!])/g,
+    (_, pre, d1, col, d2, row) => pre + d1 + colLetter(colNumber(col) + by) + d2 + row);
+}
+
+// A～H列を空けて元データを右へずらす（結合セル・オートフィルタ・条件付き書式の範囲も追従させる）
+function shiftSheetRight(ws, by) {
+  const notes = [];
+  // 数式は列移動で参照がずれるため、計算結果（キャッシュ値）の値に置き換える。
+  // キャッシュ値の無い数式だけは、同じシート内のセル参照を列シフトして数式のまま残す。
+  let formulas = 0, kept = 0;
+  ws.eachRow({ includeEmpty: false }, (row) => {
+    row.eachCell({ includeEmpty: false }, (cell) => {
+      const v = cell.value;
+      if (!(v && typeof v === "object" && ("formula" in v || "sharedFormula" in v))) return;
+      const res = v.result;
+      if (res !== undefined && res !== null) {
+        cell.value = (typeof res === "object" && "error" in res) ? null : res;
+        formulas++;
+      } else if (typeof v.formula === "string") {
+        cell.value = { formula: shiftFormula(v.formula, by) };
+        kept++;
+      } else {
+        cell.value = null;
+      }
+    });
+  });
+  if (formulas) notes.push(`数式セル ${formulas.toLocaleString()} 件を値に変換しました`);
+  if (kept) notes.push(`計算結果の無い数式 ${kept.toLocaleString()} 件は参照を列シフトして残しました`);
+
+  const merges = Object.values(ws._merges || {}).map((m) => m.model).filter(Boolean).map((m) => ({ ...m }));
+  for (const m of merges) ws.unMergeCells(m.top, m.left, m.bottom, m.right);
+
+  const tables = Object.keys(ws.tables || {});
+  for (const name of tables) ws.removeTable(name);
+  if (tables.length) notes.push(`テーブル書式（${tables.join("、")}）は解除しました（データは残っています）`);
+
+  ws.spliceColumns(1, 0, ...Array.from({ length: by }, () => []));
+
+  for (const m of merges) ws.mergeCells(m.top, m.left + by, m.bottom, m.right + by);
+  if (ws.autoFilter) {
+    if (typeof ws.autoFilter === "string") ws.autoFilter = shiftRef(ws.autoFilter, by);
+    else if (ws.autoFilter.from) {
+      const f = ws.autoFilter;
+      const shiftPos = (p) => typeof p === "string" ? shiftRef(p, by) : { ...p, column: p.column + by };
+      ws.autoFilter = { from: shiftPos(f.from), to: shiftPos(f.to) };
+    }
+  }
+  for (const cf of (ws.conditionalFormattings || [])) if (cf.ref) cf.ref = cf.ref.split(" ").map((x) => shiftRef(x, by)).join(" ");
+  return notes;
+}
+
+// 指定した行の下に空行を挿入する（結合セル・オートフィルタ・条件付き書式の範囲も追従させる）
+// list: [{ after: Excel行番号, count: 追加行数 }]（after の昇順）。戻り値は追加した行数
+function insertRowsBelow(ws, list) {
+  const mapRow = (r) => r + list.reduce((n, x) => n + (x.after < r ? x.count : 0), 0);
+  const mapBottom = (r) => mapRow(r + 1) - 1;   // 範囲の最終行の直後に追加した行も範囲に含める
+  const mapRange = (ref, bottomFn) => String(ref).replace(/(\$?[A-Z]{1,3}\$?)(\d+)(?::(\$?[A-Z]{1,3}\$?)(\d+))?/g,
+    (_, c1, r1, c2, r2) => c2 ? `${c1}${mapRow(+r1)}:${c2}${bottomFn(+r2)}` : `${c1}${mapRow(+r1)}`);
+
+  const merges = Object.values(ws._merges || {}).map((m) => m.model).filter(Boolean).map((m) => ({ ...m }));
+  for (const m of merges) ws.unMergeCells(m.top, m.left, m.bottom, m.right);
+  for (const x of [...list].sort((a, b) => b.after - a.after)) {
+    ws.spliceRows(x.after + 1, 0, ...Array.from({ length: x.count }, () => []));
+  }
+  for (const m of merges) ws.mergeCells(mapRow(m.top), m.left, mapRow(m.bottom), m.right);
+  if (ws.autoFilter) {
+    if (typeof ws.autoFilter === "string") ws.autoFilter = mapRange(ws.autoFilter, mapBottom);
+    else if (ws.autoFilter.from) {
+      const f = ws.autoFilter;
+      const pos = (p, fn) => typeof p === "string" ? mapRange(p, fn) : { ...p, row: fn(p.row) };
+      ws.autoFilter = { from: pos(f.from, mapRow), to: pos(f.to, mapBottom) };
+    }
+  }
+  for (const cf of (ws.conditionalFormattings || [])) if (cf.ref) cf.ref = cf.ref.split(" ").map((x) => mapRange(x, mapBottom)).join(" ");
+  return list.reduce((n, x) => n + x.count, 0);
+}
+
+// ===========================================================================
+// 画面
+// ===========================================================================
+const $ = (id) => document.getElementById(id);
+let matcher = null;
+let state = null;     // { file, buf, sheetName, why, headers, rows, defaultFont, fonts }
+let results = null;   // 行ごとの自動照合結果 { key, addr, ...res }
+let groups = null;    // 同じ入力（住所・郵便番号・KEY_CODE・件数）の行をまとめたもの
+let groupByKey = null;
+const manual = new Map();     // key → 住所コードの配列（手動で紐づけ。複数可）/ 空配列（手動で紐づけを解除）
+const candCache = new Map();  // key → 候補 [{ entry, score }]
+const view = { tab: "unknown", page: 0 };
+const PAGE_SIZE = 100;
+const CHECK_TABS = new Set([CHECK_ADVISED, CHECK_REQUIRED]);
+const GRADE_CHECK = Object.fromEntries(GRADE_INFO.map((g) => [g.name, g.check]));
+
+function setStatus(el, cls, text) { el.className = "status " + cls; el.textContent = text; }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+async function initMatcher() {
+  const st = $("dataStatus");
+  if (!window.PAREA_DATA) { setStatus(st, "ng", "照合データ parea_data.js を読み込めませんでした。build_parea_data.py で生成してください。"); return; }
+  if (!window.ExcelJS) { setStatus(st, "ng", "Excel処理ライブラリ（ExcelJS）を読み込めませんでした。インターネット接続を確認してください。"); return; }
+  await tick();
+  matcher = new PareaMatcher(window.PAREA_DATA);
+  st.textContent = "";
+  st.hidden = true;
+  if (state) updateRunInfo();
+}
+
+function showFileError(text) {
+  const fs = $("fileStatus");
+  fs.innerHTML = "";
+  setStatus(fs.appendChild(document.createElement("div")), "ng", text);
+}
+
+async function loadFile(file) {
+  const fs = $("fileStatus");
+  $("preview").innerHTML = ""; $("colSection").hidden = true; $("resultSection").hidden = true; $("dlSection").hidden = true;
+  state = null; results = null; groups = null; manual.clear(); candCache.clear();
+  $("saveOpenBtn").disabled = true;
+  if (!/\.(xlsx|xlsm)$/i.test(file.name)) { showFileError("Excelファイル（.xlsx / .xlsm）を選んでください。古い形式（.xls）の場合は、Excelで「.xlsx」形式で保存し直してください。"); return; }
+  fs.innerHTML = '<div class="status info">読み込み中…</div>';
+  let wb, buf;
+  try {
+    buf = await unprefixXlsx(await file.arrayBuffer());
+    wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+  } catch (e) {
+    showFileError("Excelファイルを読み込めませんでした: " + e.message + "\nパスワード付きのファイルは、パスワードを外してから読み込んでください。"); return;
+  }
+  const { ws, why } = getTargetSheet(wb);
+  const v = validateSheet(ws, why);
+  if (v.error) { showFileError(v.error); return; }
+  const rows = [];
+  for (let r = 2; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r);
+    rows.push(v.headers.map((_, c) => cellText(row.getCell(c + 1))));
+  }
+  const defaultFont = await readDefaultFont(buf);
+  state = { file, buf, sheetName: ws.name, why, headers: v.headers, rows, defaultFont, fonts: sheetFonts(ws, defaultFont && defaultFont.font) };
+  fs.innerHTML = "";
+  setStatus(fs.appendChild(document.createElement("div")), v.warnings.length ? "warn" : "ok",
+    `${why === "アクティブシート" ? `シート「${ws.name}」（保存時に開いていたシート）` : `「${ws.name}」シート`}を読み込みました（データ ${rows.filter((r) => r.some((v) => String(v).trim() !== "")).length.toLocaleString()} 行）。` +
+    (v.warnings.length ? "\n注意: " + v.warnings.join(" / ") : ""));
+
+  const shown = rows.slice(0, 5);
+  $("preview").innerHTML = '<details style="margin-top:8px"><summary>読み込んだ内容を見る（先頭' + shown.length + '行）</summary><div class="table-wrap" style="max-height:220px"><table><thead><tr>' +
+    v.headers.map((h, i) => `<th>${esc(colLetter(i + 1))}: ${esc(h)}</th>`).join("") + "</tr></thead><tbody>" +
+    shown.map((r) => "<tr>" + r.map((c) => `<td>${esc(c)}</td>`).join("") + "</tr>").join("") + "</tbody></table></div></details>";
+
+  buildColumnSelects(detectAddressColumns(v.headers));
+  $("colSection").hidden = false;
+  $("colSection").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function columnOptions() {
+  return '<option value="">（なし）</option>' + state.headers.map((h, i) => h ? `<option value="${i}">${esc(colLetter(i + 1))}列: ${esc(h)}</option>` : "").join("");
+}
+
+function addAddressSelect(value) {
+  const wrap = $("colSelects");
+  const n = wrap.querySelectorAll("select").length;
+  if (n >= 4) return;
+  const btn = $("addColBtn");
+  if (n) wrap.insertBefore(Object.assign(document.createElement("span"), { textContent: "＋" }), btn);
+  const sel = document.createElement("select");
+  sel.innerHTML = columnOptions();
+  if (value !== undefined) sel.value = String(value);
+  sel.addEventListener("change", updateRunInfo);
+  wrap.insertBefore(sel, btn);
+  if (n + 1 >= 4) btn.hidden = true;
+}
+
+function buildColumnSelects(auto) {
+  const wrap = $("colSelects");
+  wrap.innerHTML = '<button type="button" class="link" id="addColBtn">＋ 列を追加</button>';
+  $("addColBtn").addEventListener("click", () => { addAddressSelect(); updateRunInfo(); });
+  const list = auto.length ? auto : [undefined];
+  for (const v of list) addAddressSelect(v);
+  const optional = (holder, id, patterns) => {
+    const sel = document.createElement("select");
+    sel.id = id;
+    sel.innerHTML = columnOptions();
+    for (const re of patterns) {   // 先に書いたパターンほど優先
+      const i = state.headers.findIndex((h) => re.test(h));
+      if (i >= 0) { sel.value = String(i); break; }
+    }
+    $(holder).innerHTML = "";
+    $(holder).appendChild(sel);
+  };
+  optional("postalSelect", "postalCol", [/郵便番号|郵便|〒/]);
+  optional("keySelect", "keyCol", [/^KEY_?CODE$/i, /^APSコード$/, /^住所コード$/, /KEY_?CODE|APSコード|住所コード/i]);
+  optional("countSelect", "countCol", [/^世帯数$/, /^配布見込み?数$/, /世帯数/, /配布見込|見込み?数|配布数|部数/]);
+  updateRunInfo();
+}
+
+function optionalColumn(id) {
+  const v = $(id) ? $(id).value : "";
+  return v === "" ? -1 : Number(v);
+}
+
+function selectedColumns() {
+  return [...$("colSelects").querySelectorAll("select")].map((s) => s.value).filter((v) => v !== "").map(Number);
+}
+
+function updateRunInfo() {
+  const cols = selectedColumns();
+  if (!cols.length) { $("runInfo").textContent = "住所の入った列を選んでください。"; $("runBtn").disabled = true; return; }
+  const sample = state.rows.find((r) => cols.some((c) => r[c])) || [];
+  $("runInfo").textContent = "1件目の住所: " + (cols.map((c) => sample[c] || "").join("") || "（空欄）");
+  $("runBtn").disabled = !matcher;
+}
+
+function rowHasData(i) { return state.rows[i].some((v) => String(v).trim() !== ""); }
+
+async function run() {
+  const cols = selectedColumns();
+  if (!cols.length || !matcher || !state) return;
+  $("runBtn").disabled = true;
+  const bar = $("progress"); bar.hidden = false;
+  const fill = bar.firstElementChild;
+  const out = [];
+  const t0 = performance.now();
+  const memo = new Map();
+  const pcol = optionalColumn("postalCol"), kcol = optionalColumn("keyCol"), ccol = optionalColumn("countCol");
+  const keyLabel = kcol >= 0 ? state.headers[kcol] : "", countLabel = ccol >= 0 ? state.headers[ccol] : "";
+  groups = []; groupByKey = new Map(); manual.clear(); candCache.clear();
+  for (let i = 0; i < state.rows.length; i++) {
+    const row = state.rows[i];
+    const addr = cols.map((c) => row[c]).join("");
+    const postal = pcol >= 0 ? row[pcol] : "";
+    const keyCode = kcol >= 0 ? row[kcol] : "", count = ccol >= 0 ? row[ccol] : "";
+    const key = [addr, postal, keyCode, count].join("\u0001");
+    let res = memo.get(key);
+    if (!res) { res = matcher.match(addr, { postal, keyCode, count, keyLabel, countLabel }); memo.set(key, res); }
+    out.push({ key, addr: postal ? `〒${postal} ${addr}` : addr, ...res });
+    if (rowHasData(i)) {
+      let g = groupByKey.get(key);
+      if (!g) {
+        g = { key, rows: [], res, raw: addr, postal, keyCode, count, keyLabel, countLabel };
+        groupByKey.set(key, g); groups.push(g);
+      }
+      g.rows.push(i);
+    }
+    if (i % 200 === 199) { fill.style.width = ((i + 1) / state.rows.length * 100).toFixed(1) + "%"; await tick(); }
+  }
+  fill.style.width = "100%";
+  results = out;
+  const sec = (performance.now() - t0) / 1000;
+  view.tab = groups.some(isUnknownGroup) ? "unknown" : "all";
+  view.page = 0;
+  $("resultSection").hidden = false;
+  $("dlSection").hidden = false;
+  setStatus($("resultStatus"), "info", `データ ${rowsOf(groups).toLocaleString()} 行を照合しました（${sec.toFixed(1)}秒）。`);
+  refreshResults();
+  $("runBtn").disabled = false;
+  $("saveOpenBtn").disabled = false;
+  $("saveOpenBtn").title = "";
+  bar.hidden = true;
+  $("resultSection").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ---- 手動紐づけを反映した結果 ----------------------------------------------------
+function isAutoLinked(g) { return MATCHED_KINDS.has(g.res.kind); }
+function isUnknownGroup(g) { return !isAutoLinked(g); }
+function needsCheck(g) { return isAutoLinked(g) && (CHECK_TABS.has(GRADE_CHECK[g.res.grade]) || g.res.via === "count"); }
+
+function isDupEntry(e) { return !!(e && e.norm && (matcher.exact.get(e.norm) || []).length > 1); }
+
+// key ごとの最終結果（手動の指定があればそれを優先）
+function effective(key) {
+  const g = groupByKey.get(key);
+  const auto = g ? g.res : null;
+  if (!g || !manual.has(key)) {
+    const r = auto || results.find((x) => x.key === key);
+    const linked = MATCHED_KINDS.has(r.kind);
+    return { linked, entries: linked ? [r.entry] : [], grade: r.grade, note: r.note, manual: false };
+  }
+  const codes = manual.get(key);
+  if (codes.length) {
+    const entries = codes.map((c) => matcher.codeIndex.get(c));
+    return { linked: true, entries, grade: GRADE_MANUAL, note: "", manual: true };
+  }
+  return { linked: false, entries: [], grade: GRADE_UNKNOWN, note: "", manual: true };
+}
+
+// 出力するk件目（0始まり）の備考。srcRow は元データのExcel行番号
+function outNote(eff, k, srcRow) {
+  if (!eff.manual || !eff.linked) return eff.note;
+  const n = eff.entries.length;
+  const notes = [];
+  if (isDupEntry(eff.entries[k])) notes.push("同市区に同一町丁目あり");
+  if (n > 1) notes.push(`複数の町丁目に紐づけ（${k + 1}/${n}）` + (k > 0 ? `・元データは${srcRow}行目` : ""));
+  return notes.join("／");
+}
+
+function autoCodesOf(g) { return isAutoLinked(g) ? [g.res.entry.code] : []; }
+function linkedCodes(g) { return effective(g.key).entries.map((e) => e.code); }
+
+// codes: 紐づける住所コードの配列（空なら紐づけなし）。自動の結果と同じなら手動の指定を消す
+function setLink(g, codes) {
+  codes = [...new Set(codes)];
+  const auto = autoCodesOf(g);
+  if (codes.length === auto.length && codes.every((c, i) => c === auto[i])) manual.delete(g.key);
+  else manual.set(g.key, codes);
+}
+
+// 住所コードごとの紐づいた行数（手動の指定・複数紐づけで追加する行を含む）。2行以上ならF列に「重複○件」
+let codeRowCounts = new Map();
+function countCodes() {
+  const m = new Map();
+  results.forEach((r, i) => {
+    if (r.kind === "empty" && !rowHasData(i)) return;
+    for (const e of effective(r.key).entries) m.set(e.code, (m.get(e.code) || 0) + 1);
+  });
+  codeRowCounts = m;
+  return m;
+}
+function dupLabel(code) { const n = codeRowCounts.get(code) || 0; return n > 1 ? `重複${n}件` : ""; }
+
+function gradeCounts() {
+  const counts = {};
+  results.forEach((r, i) => {
+    if (r.kind === "empty" && !rowHasData(i)) return;
+    const g = effective(r.key).grade;
+    counts[g] = (counts[g] || 0) + 1;
+  });
+  return counts;
+}
+
+function tabGroups(tab) {
+  if (tab === "unknown") return groups.filter(isUnknownGroup);
+  if (tab === "check") return groups.filter(needsCheck);
+  if (tab === "manual") return groups.filter((g) => manual.has(g.key));
+  return groups;
+}
+
+const rowsOf = (list) => list.reduce((n, g) => n + g.rows.length, 0);
+
+function refreshSummary() {
+  const counts = gradeCounts();
+  countCodes();
+  const unknown = counts[GRADE_UNKNOWN] || 0, man = counts[GRADE_MANUAL] || 0;
+  // 一致度の内訳（件数のある分類だけ）
+  $("summary").innerHTML = GRADES.filter((g) => counts[g])
+    .map((g) => `<span class="${g === GRADE_UNKNOWN ? "ng-text" : ""}">${esc(g)} <b>${counts[g].toLocaleString()}</b></span>`).join("");
+  $("checkHint").hidden = !unknown;   // 不明が1件以上あるときだけ案内を出す
+  $("dlInfo").textContent = man ? `手動で紐づけた ${man.toLocaleString()} 行も反映されます。` : "";
+  const tabs = [["unknown", "不明"], ["check", "確認推奨"], ["manual", "手動で変更"], ["all", "すべて"]];
+  $("tabs").innerHTML = tabs.map(([id, label]) => {
+    const n = rowsOf(tabGroups(id));
+    return `<button type="button" data-tab="${id}" class="${view.tab === id ? "on" : ""}">${label}（${n.toLocaleString()}行）</button>`;
+  }).join("");
+}
+
+function refreshResults() {
+  refreshSummary();
+  renderTable();
+}
+
+function candidatesOf(g) {
+  let c = candCache.get(g.key);
+  if (!c) { c = matcher.candidates(g.raw, g.postal, g.res); candCache.set(g.key, c); }
+  return c;
+}
+
+function entryLabel(e) {
+  if (!e) return "";
+  return `${e.city.pref}${e.city.city} ${e.town || "（市区町村全体）"}`;
+}
+
+function candOption(c, checked) {
+  const e = c.entry;
+  const parts = [e.code];
+  if (c.score !== undefined) parts.push(`類似 ${Math.round(c.score * 100)}%`);
+  if (e.code in matcher.dupCounts) parts.push(`配達 ${matcher.dupCounts[e.code].toLocaleString()}件`);
+  return `<label class="${checked ? "on" : ""}"><input type="checkbox" value="${esc(e.code)}"${checked ? " checked" : ""}>` +
+    `<span>${esc(entryLabel(e))} <span class="sub">${esc(parts.join("｜"))}</span></span></label>`;
+}
+
+// 画面表示用: 市区町村の後ろに半角スペースを入れる（照合と同じ方法で市区町村を見分ける）
+function spacedAddress(raw) {
+  const [head, tail] = splitAddress(raw);
+  if (!head || !tail) return head + tail;
+  return /\s$/.test(head) || /^\s/.test(tail) ? head + tail : head + " " + tail;   // もともと区切りがあればそのまま
+}
+
+// 住所を「（〒）都道府県・市区町村」と「町丁目以降」に分ける（見分けられなければ [住所全体, ""]）
+function splitAddress(raw) {
+  raw = String(raw ?? "");
+  const pm = RE_LEADING_POSTAL.exec(raw);   // 先頭の〒は前半に含める
+  if (pm && pm[0].length < raw.length) {
+    const [h, t] = splitAddress(raw.slice(pm[0].length));
+    return [pm[0] + h, t];
+  }
+  const after = matcher.resolve(normalizeAddress(raw)).after;
+  if (!after) return [raw, ""];
+  for (let i = 1; i < raw.length; i++) {
+    if (normalizeAddress(raw.slice(i)) === after) return [raw.slice(0, i), raw.slice(i)];
+  }
+  return [raw, ""];
+}
+const townPart = (raw) => splitAddress(raw)[1].trim();
+
+function rowNumbers(g) {
+  const nums = g.rows.slice(0, 3).map((i) => i + 2).join(", ");
+  return g.rows.length > 3 ? `${nums} ほか${g.rows.length - 3}行` : nums;
+}
+
+function pillOf(grade) {
+  const check = GRADE_CHECK[grade];
+  const cls = grade === GRADE_UNKNOWN ? "ng" : grade === GRADE_MANUAL ? "man" : CHECK_TABS.has(check) ? "adv" : "";
+  return `<span class="pill ${cls}">${esc(grade)}</span>`;
+}
+
+function rowHtml(g) {
+  const eff = effective(g.key);
+  const cands = candidatesOf(g);
+  const cur = new Set(eff.entries.map((e) => e.code));
+  const opts = [];
+  for (const e of eff.entries) if (!cands.some((c) => c.entry.code === e.code)) opts.push(candOption({ entry: e }, true));
+  for (const c of cands) opts.push(candOption(c, cur.has(c.entry.code)));
+  const extra = [];
+  if (g.postal) extra.push(`〒${esc(g.postal)}`);
+  if (g.keyCode) extra.push(`${esc(g.keyLabel)}: ${esc(g.keyCode)}`);
+  if (g.count) extra.push(`${esc(g.countLabel)}: ${esc(g.count)}`);
+  const auto = g.res;
+  const cls = eff.manual ? "manual" : eff.linked ? "linked" : "";
+  const outs = eff.entries.map((e) =>
+    `<div class="out-code"><b>${esc(e.code)}</b>${dupLabel(e.code) ? ` <span class="pill adv">${dupLabel(e.code)}</span>` : ""}` +
+    `<div class="small">${esc(entryLabel(e))}</div></div>`).join("");
+  return `<tr data-key="${esc(g.key)}" class="${cls}">` +
+    `<td class="num">${rowNumbers(g)}</td>` +
+    `<td class="wrap">${esc(spacedAddress(g.raw)) || '<span class="muted">（住所なし）</span>'}${extra.length ? `<div class="muted small">${extra.join("　")}</div>` : ""}</td>` +
+    `<td class="wrap">${pillOf(auto.grade)}${auto.note ? `<div class="muted small">${esc(auto.note)}</div>` : ""}</td>` +
+    `<td class="cand"><div class="cand-list">${opts.length ? opts.join("") : '<div class="cand-none">候補なし（下の欄で町名を探してください）</div>'}</div>` +
+    `<input type="search" placeholder="🔍 候補に無いときは町名を入力して Enter（例: 丸屋町）"></td>` +
+    `<td class="out">${outs ||'<span class="muted">（空欄）</span>'}` +
+    `${eff.manual ? `<div>${pillOf(eff.grade)}${eff.entries.length > 1 ? ` <span class="small">${eff.entries.length}件 → Excelで${eff.entries.length - 1}行追加</span>` : ""}</div>` : ""}</td></tr>`;
+}
+
+function renderTable() {
+  const list = tabGroups(view.tab);
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  view.page = Math.min(view.page, pages - 1);
+  const shown = list.slice(view.page * PAGE_SIZE, (view.page + 1) * PAGE_SIZE);
+  const head = '<thead><tr><th>行</th><th>入力住所</th><th>自動の判定</th><th>候補（似ている順）― チェックで紐づけ・複数可</th><th class="new">出力する住所コード</th></tr></thead>';
+  const empty = { unknown: "「不明」の行はありません。すべての行が自動で紐づきました。", check: "確認推奨の行はありません。",
+                  manual: "手動で変更した行はまだありません。", all: "データがありません。" }[view.tab];
+  $("resultTable").innerHTML = head + "<tbody>" + (shown.length ? shown.map(rowHtml).join("") : `<tr><td colspan="5" class="muted">${empty}</td></tr>`) + "</tbody>";
+  $("pager").innerHTML = pages > 1
+    ? `<button type="button" class="secondary" data-page="-1"${view.page ? "" : " disabled"}>前へ</button>` +
+      `<span>${(view.page * PAGE_SIZE + 1).toLocaleString()}～${Math.min(list.length, (view.page + 1) * PAGE_SIZE).toLocaleString()} 件目 / 全 ${list.length.toLocaleString()} 件（同じ住所は1件にまとめています）</span>` +
+      `<button type="button" class="secondary" data-page="1"${view.page < pages - 1 ? "" : " disabled"}>次へ</button>`
+    : (list.length ? `<span class="muted small">${list.length.toLocaleString()} 件（同じ住所は1件にまとめています）</span>` : "");
+}
+
+// 手動で変えると他の行の「重複」件数も変わるので、表示中のページ全体を描き直す
+function rerenderRow() {
+  refreshSummary();
+  renderTable();
+}
+
+function onTableChange(ev) {
+  const tr = ev.target.closest("tr[data-key]");
+  if (!tr) return;
+  const chk = ev.target;
+  if (chk.type !== "checkbox") return;
+  const g = groupByKey.get(tr.dataset.key);
+  const codes = linkedCodes(g);      // チェックした順に並べる（1件目が元の行、2件目以降は追加行）
+  setLink(g, chk.checked ? [...codes, chk.value] : codes.filter((c) => c !== chk.value));
+  rerenderRow();
+}
+
+function onTableSearch(ev) {
+  if (ev.key !== "Enter" || ev.target.type !== "search") return;
+  ev.preventDefault();
+  const tr = ev.target.closest("tr[data-key]");
+  const g = groupByKey.get(tr.dataset.key);
+  const q = ev.target.value.trim();
+  if (!q) return;
+  const hits = matcher.search(g.raw, q);
+  if (!hits.length) { ev.target.value = ""; ev.target.placeholder = `「${q}」は見つかりませんでした。別の書き方で探してください`; return; }
+  // 検索で見つかった町丁目を候補の先頭に加え、1件目にチェックを入れる（違えばチェックを付け替える）
+  const cands = candidatesOf(g).filter((c) => !hits.includes(c.entry));
+  candCache.set(g.key, [...hits.map((e) => ({ entry: e })), ...cands]);
+  setLink(g, [...linkedCodes(g), hits[0].code]);
+  rerenderRow();
+}
+
+// 出力ブックのアクティブシートの直後に「一致度の説明」シートを追加する
+function addGuideSheet(wb, active, gcounts, baseFont) {
+  let name = "一致度の説明";
+  for (let n = 2; wb.getWorksheet(name); n++) name = `一致度の説明(${n})`;
+  const order = active.orderNo;
+  for (const w of wb.worksheets) if (w.orderNo > order) w.orderNo += 1;
+  const g = wb.addWorksheet(name);
+  g.orderNo = order + 1;   // シートの並び順はorderNoで決まる（アクティブシートの位置は変わらない）
+
+  g.columns = [{ width: 28 }, { width: 70 }, { width: 46 }, { width: 16 }, { width: 10 }];
+  const wrap = { wrapText: true, vertical: "top" };
+  const border = { top: { style: "thin", color: { argb: "FFBFBFBF" } }, bottom: { style: "thin", color: { argb: "FFBFBFBF" } },
+                   left: { style: "thin", color: { argb: "FFBFBFBF" } }, right: { style: "thin", color: { argb: "FFBFBFBF" } } };
+  const header = (row) => row.eachCell((c) => { c.fill = HEADER_FILL; c.font = { bold: true }; c.border = border; c.alignment = wrap; });
+  const body = (row) => row.eachCell({ includeEmpty: true }, (c, col) => { if (col <= row.cellCount) { c.border = border; c.alignment = wrap; } });
+
+  g.addRow(["E列「一致度」の分類の説明"]).font = { bold: true, size: 14 };
+  g.addRow([`シート「${active.name}」の照合結果（${state.file.name}、${new Date().toLocaleDateString("ja-JP")} 作成）。A列の住所コードはPAREAの住所コード（11桁）です。`]);
+  g.addRow(["住所は、全角/半角・旧字体・漢数字・「大字」の有無・ヶ/ケ などの表記ゆれをそろえてから比較しています。"]);
+  g.addRow([]);
+  header(g.addRow(["一致度（E列）", "意味", "例（入力住所 → PAREAの町丁目）", "確認の目安", "件数"]));
+  for (const info of GRADE_INFO) {
+    const row = g.addRow([info.name, info.meaning, info.example, info.check, gcounts[info.name] || 0]);
+    body(row);
+    row.getCell(1).font = { bold: true };
+    row.getCell(5).alignment = { vertical: "top", horizontal: "right" };
+    if (CHECK_FILL[info.check]) row.getCell(4).fill = { type: "pattern", pattern: "solid", fgColor: { argb: CHECK_FILL[info.check] } };
+  }
+  g.addRow([]);
+  header(g.addRow(["重複（F列）", "意味"]));
+  { const row = g.addRow(["重複○件", "複数の行（APS住所）が同じ住所コード（A列）に紐づいています。○は同じ住所コードに紐づいた行数です（手動で紐づけた行も数えます）。同じ住所の重複や、別々の住所が同じ町丁目にまとまった場合に記載されます。1行だけの場合は空欄です。"]); body(row); row.getCell(1).font = { bold: true }; }
+  g.addRow([]);
+  header(g.addRow(["備考（G列）の記載", "意味"]));
+  for (const [k, v] of NOTE_INFO) { const row = g.addRow([k, v]); body(row); row.getCell(1).font = { bold: true }; }
+  g.addRow([]);
+  g.addRow(["「不明」になる主な理由"]).font = { bold: true };
+  for (const r of UNKNOWN_REASONS) g.addRow(["・" + r]);
+  g.addRow([]);
+  g.addRow(["確認の目安: 「確認推奨」「要確認」の行は、地図や元データで紐づけ先を確認してください。"]);
+  g.views = [{ state: "frozen", ySplit: 5 }];
+  // 元シートと同じフォント（太字・文字サイズの指定は残す）
+  if (baseFont) g.eachRow((row) => row.eachCell((c) => { c.font = { ...baseFont, ...(c.font || {}) }; }));
+  return name;
+}
+
+// 「配布実績表」シート（社内の配布実績表と同じ書式）を after シートの直後に追加する
+// items: [{ entry, count, dup, note }]（紐づいた町丁目を出力順に）。unknown: 不明の行数
+function addDistributionSheet(wb, after, items, unknown) {
+  let name = "配布実績表";
+  for (let n = 2; wb.getWorksheet(name); n++) name = `配布実績表(${n})`;
+  const order = after.orderNo;
+  for (const w of wb.worksheets) if (w.orderNo > order) w.orderNo += 1;
+  const s = wb.addWorksheet(name, {
+    views: [{ state: "frozen", xSplit: 13, ySplit: 3, topLeftCell: "N4", activeCell: "A4", zoomScale: 85 }],
+    pageSetup: { paperSize: 9, orientation: "portrait", margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 } },
+  });
+  s.orderNo = order + 1;
+
+  const FONT = "游ゴシック";
+  const NUM = "#,##0_);[Red](#,##0)";
+  [9, 13, 17.6, 25.7, 11.6, 9, 9, 12.4, 3.4, 10.6, 9, 3.4, 10.6, 38, 13, 11.6, 22.5, 13, 24]
+    .forEach((w, i) => { s.getColumn(i + 1).width = w; });
+  const font = (size) => ({ name: FONT, size, family: 3, charset: 128 });
+  const center = { horizontal: "center", vertical: "middle" };
+  const bd = (l, r, t, b) => {
+    const o = {};
+    if (l) o.left = { style: l }; if (r) o.right = { style: r }; if (t) o.top = { style: t }; if (b) o.bottom = { style: b };
+    return o;
+  };
+  const set = (ref, value, style = {}) => {
+    const c = s.getCell(ref);
+    if (value !== undefined) c.value = value;
+    c.font = font(style.size || 11);
+    if (style.numFmt) c.numFmt = style.numFmt;
+    if (style.align !== null) c.alignment = style.align || center;
+    if (style.border) c.border = style.border;
+    return c;
+  };
+
+  const first = 4;
+  const rows = items.length + (unknown ? 1 : 0);
+  const last = first + Math.max(rows, 1) - 1;   // 明細の最終行
+  const total = last + 1;                       // 合計行
+
+  // 1～2行目: 表題・合計
+  for (const col of "ABCDEHIJKLMN") set(`${col}1`, undefined, { size: 16 });
+  for (const col of "FGOPQRS") set(`${col}1`, undefined, { align: null });
+  set("A1", "配布実績表", { size: 16, align: { horizontal: "left", vertical: "middle" } });
+  set("D1", "世帯数", { size: 16 });
+  set("E1", { formula: `E${total}` }, { size: 16, numFmt: NUM });
+  s.mergeCells("E1:G1");
+  for (const col of "ABDHIJKLMN") set(`${col}2`, undefined, { size: 16 });
+  for (const col of "COPQRS") set(`${col}2`, undefined, { align: null });
+  set("A2", "業務名", { size: 16 });
+  s.mergeCells("B2:C2");
+  set("D2", "配布数合計", { size: 16 });
+  set("E2", { formula: `G${total}` }, { size: 16, numFmt: NUM, border: bd(null, null, null, "medium") });
+  set("F2", undefined, { align: null, border: bd(null, null, null, "medium") });
+  set("G2", undefined, { align: null, border: bd(null, null, null, "medium") });
+  s.mergeCells("E2:G2");
+  set("H2", { formula: 'IFERROR(E2/E1,"")' }, { size: 16, numFmt: "0.00%" });
+  s.getRow(1).height = 26.4;
+  s.getRow(2).height = 27;
+
+  // 3行目: 見出し
+  const heads = ["№", "都道府県", "市区町村", "町丁目", "世帯数", "前回実績", "配布実数", "配布予定日", "", "", "配布実施日", "", "", "備考欄"];
+  heads.forEach((h, i) => {
+    const wrapCol = i >= 5 && i <= 12, cont = i >= 7;
+    set(`${colLetter(i + 1)}3`, h || undefined, {
+      numFmt: i >= 4 && i <= 6 ? NUM : undefined,
+      align: { horizontal: cont ? "centerContinuous" : "center", vertical: "middle", wrapText: wrapCol || undefined },
+      border: bd(i === 0 ? "medium" : "hair", i === 13 ? "medium" : "hair", "medium", "double"),
+    });
+  });
+  set("O3", "住所コード"); set("P3", "重複"); set("Q3", "備考"); set("R3", "元住所コード"); set("S3", "元住所");
+  s.getRow(3).height = 54.6;
+
+  // 4行目～: 明細
+  const dataStyle = (r, isTotal) => {
+    const t = isTotal ? "medium" : (r === first ? null : "hair");
+    const b = isTotal ? "medium" : "hair";
+    for (let c = 1; c <= 14; c++) {
+      const col = colLetter(c);
+      set(`${col}${r}`, undefined, {
+        size: c === 4 ? 10 : 11,
+        numFmt: c >= 4 && c <= 7 ? NUM : c === 8 ? 'm"月"d"日";@' : undefined,
+        align: c >= 5 && c <= 8 ? { horizontal: "center" } : center,
+        border: bd(c === 1 ? "medium" : "hair", c === 14 ? "medium" : "hair", t, b),
+      });
+    }
+    for (const col of "OPQRS") set(`${col}${r}`, undefined, { align: null });
+    s.getRow(r).height = 18.6;
+  };
+  for (let r = first; r <= last; r++) {
+    dataStyle(r, false);
+    s.getCell(`I${r}`).value = "～";
+    s.getCell(`L${r}`).value = "～";
+  }
+  items.forEach((it, k) => {
+    const r = first + k;
+    s.getCell(`A${r}`).value = k + 1;
+    s.getCell(`B${r}`).value = it.entry.city.pref;
+    s.getCell(`C${r}`).value = it.entry.city.city;
+    s.getCell(`D${r}`).value = it.entry.town || null;
+    if (it.count !== null && it.count !== undefined) s.getCell(`E${r}`).value = it.count;
+    const o = s.getCell(`O${r}`); o.value = it.entry.code; o.numFmt = "@";
+    if (it.dup) s.getCell(`P${r}`).value = it.dup;
+    if (it.note) s.getCell(`Q${r}`).value = it.note;
+    if (it.srcCode) { const c = s.getCell(`R${r}`); c.value = it.srcCode; c.numFmt = "@"; }
+    if (it.srcTown) s.getCell(`S${r}`).value = it.srcTown;
+  });
+  if (unknown) {
+    const r = first + items.length;
+    s.getCell(`I${r}`).value = null;
+    s.getCell(`L${r}`).value = null;
+    s.getCell(`Q${r}`).value = `不明町丁目${unknown.toLocaleString()}件`;
+  }
+  // 合計行
+  dataStyle(total, true);
+  s.getCell(`E${total}`).value = { formula: `SUM(E${first}:E${last})` };
+  s.getCell(`G${total}`).value = { formula: `SUM(G${first}:G${last})` };
+  s.autoFilter = "A3:S3";
+  return name;
+}
+
+async function download() {
+  if (!results || !state) return;
+  $("dlBtn").disabled = true;
+  const st = $("dlStatus");
+  st.innerHTML = "";
+  try {
+    // 毎回元ファイルから読み直す（同じブックに2回列挿入しないように）
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(state.buf);
+    const { ws } = getTargetSheet(wb);
+    const notes = shiftSheetRight(ws, NEW_HEADERS.length);
+    countCodes();                                          // F列「重複」の件数（手動の指定を含む）
+    const { header: hFont, data: dFont } = state.fonts;   // 読み込んだシートのフォント（列を挿入する前に調べたもの）
+    NEW_HEADERS.forEach((h, i) => {
+      const cell = ws.getCell(1, i + 1);
+      cell.value = h;
+      cell.fill = HEADER_FILL;
+      cell.font = { ...(hFont || {}), bold: true };
+      ws.getColumn(i + 1).width = NEW_WIDTHS[i];
+    });
+    ws.getColumn(1).numFmt = "@";
+    const writeOut = (row, eff, k, srcRow) => {
+      const e = eff.entries[k];
+      if (e) {
+        row.getCell(1).value = e.code;
+        row.getCell(1).numFmt = "@";
+        row.getCell(2).value = e.city.pref;
+        row.getCell(3).value = e.city.city;
+        row.getCell(4).value = e.town || null;
+        if (dupLabel(e.code)) row.getCell(6).value = dupLabel(e.code);
+      }
+      row.getCell(5).value = eff.grade;           // 一致なしの行は「不明」
+      const note = outNote(eff, k, srcRow);
+      if (note) row.getCell(7).value = note;
+      if (dFont) for (let c = 1; c <= NEW_HEADERS.length; c++) row.getCell(c).font = { ...dFont };
+    };
+    const inserts = [];   // 複数の町丁目に紐づけた行: 元の行の下に追加する
+    const items = [];     // 配布実績表に載せる町丁目（出力順）
+    let unknown = 0, addedSoFar = 0;
+    results.forEach((r, i) => {
+      if (r.kind === "empty" && !rowHasData(i)) return;   // 何も入っていない行には書かない
+      const eff = effective(r.key);
+      writeOut(ws.getRow(i + 2), eff, 0, i + 2);
+      if (eff.entries.length > 1) inserts.push({ after: i + 2, eff });
+      if (!eff.linked) { unknown++; return; }
+      // 世帯数は元の行の値。複数の町丁目に分けた場合は1件目にだけ入れる（合計が増えないように）
+      const g = groupByKey.get(r.key);
+      const count = g ? parseCount(g.count) : null;
+      const base = i + 2 + addedSoFar;                     // 行を追加した後の、元データの行番号
+      const srcCode = g && g.keyCode ? String(g.keyCode).trim() : "";   // 元データの住所コード（KEY_CODE・APSコード・住所コードの列）
+      const srcTown = g ? townPart(g.raw) : "";                          // 元データの住所の町丁目以降
+      eff.entries.forEach((e, k) => items.push({ entry: e, count: k === 0 ? count : null, dup: dupLabel(e.code), note: outNote(eff, k, base), srcCode, srcTown }));
+      addedSoFar += eff.entries.length - 1;
+    });
+    if (inserts.length) {
+      const added = insertRowsBelow(ws, inserts.map((x) => ({ after: x.after, count: x.eff.entries.length - 1 })));
+      // 下から順に挿入したので、追加後の位置は「元の行 + それより上で追加した行数」
+      let offset = 0;
+      for (const x of inserts) {
+        const base = x.after + offset;
+        for (let k = 1; k < x.eff.entries.length; k++) writeOut(ws.getRow(base + k), x.eff, k, base);
+        offset += x.eff.entries.length - 1;
+      }
+      notes.push(`複数の町丁目に紐づけたため ${added.toLocaleString()} 行を追加しました（元データの列は空欄）`);
+    }
+    const guideName = addGuideSheet(wb, ws, gradeCounts(), dFont);
+    addDistributionSheet(wb, wb.getWorksheet(guideName), items, unknown);
+    fixConditionalNumFmts(wb);
+    const buf = await restoreDefaultFont(await wb.xlsx.writeBuffer(), state.defaultFont);
+    const name = state.file.name.replace(/\.(xlsx|xlsm)$/i, "") + "_PAREA紐づけ.xlsx";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    setStatus(st.appendChild(document.createElement("div")), notes.length ? "warn" : "ok",
+      `「${name}」を保存しました（ブラウザのダウンロードフォルダ）。` + (notes.length ? "\n" + notes.join(" / ") : ""));
+  } catch (e) {
+    setStatus(st.appendChild(document.createElement("div")), "ng", "Excelの出力に失敗しました: " + e.message);
+  } finally {
+    $("dlBtn").disabled = false;
+  }
+}
+
+// ===========================================================================
+// 保存・再開（ブラウザ内のIndexedDBに、読み込んだExcel・列の指定・手動の紐づけを保存する）
+// ===========================================================================
+const SAVE_DB = "parea-link-tool", SAVE_META = "meta", SAVE_DATA = "data";
+
+function openSaveDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error("このブラウザでは保存できません")); return; }
+    const req = indexedDB.open(SAVE_DB, 1);
+    req.onupgradeneeded = () => {
+      // 一覧の表示は軽い meta だけを読み、Excel本体（data）は再開するときだけ読む
+      req.result.createObjectStore(SAVE_META, { keyPath: "id", autoIncrement: true });
+      req.result.createObjectStore(SAVE_DATA, { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("保存領域を開けませんでした"));
+  });
+}
+
+// stores を mode で開き、fn(各ストア) の結果（IDBRequest なら result）を返す
+async function saveTx(stores, mode, fn) {
+  const db = await openSaveDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, mode);
+      const out = fn(...stores.map((s) => tx.objectStore(s)));
+      tx.oncomplete = () => resolve(out && "result" in out ? out.result : out);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("保存に失敗しました（ディスクの空き容量を確認してください）"));
+    });
+  } finally { db.close(); }
+}
+
+const listSaves = () => saveTx([SAVE_META], "readonly", (m) => m.getAll());
+const loadSaveData = (id) => saveTx([SAVE_DATA], "readonly", (d) => d.get(id));
+const deleteSave = (id) => saveTx([SAVE_META, SAVE_DATA], "readwrite", (m, d) => { m.delete(id); d.delete(id); });
+
+// 今の作業状態（元のExcel・列の指定・手動の紐づけ・表示中のタブ）
+function snapshot() {
+  const data = {
+    fileName: state.file.name,
+    buf: state.buf,
+    cols: { addr: selectedColumns(), postal: optionalColumn("postalCol"), key: optionalColumn("keyCol"), count: optionalColumn("countCol") },
+    manual: [...manual],
+    tab: view.tab,
+  };
+  const meta = {
+    fileName: state.file.name,
+    rows: rowsOf(groups),
+    manualCount: manual.size,
+    size: state.buf.byteLength + JSON.stringify(data.manual).length,
+  };
+  return { meta, data };
+}
+
+async function writeSave(name, id) {
+  const { meta, data } = snapshot();
+  meta.name = name;
+  meta.savedAt = Date.now();
+  if (id !== undefined) meta.id = id;
+  return saveTx([SAVE_META, SAVE_DATA], "readwrite", (m, d) => {
+    const req = m.put(meta);
+    req.onsuccess = () => d.put({ ...data, id: req.result });
+    return req;
+  });
+}
+
+function fmtDate(t) {
+  const d = new Date(t), p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function fmtSize(b) {
+  return b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+}
+
+let saveMode = "save";
+async function openSaveModal(mode) {
+  saveMode = mode;
+  $("saveTitle").textContent = mode === "save" ? "保存" : "再開";
+  $("saveDesc").textContent = mode === "save"
+    ? "新しい名前を付けて保存するか、既存のセーブデータをクリックして上書き保存してください。"
+    : "再開するセーブデータをクリックしてください。";
+  $("saveNew").hidden = mode !== "save";
+  $("saveName").value = "";
+  $("saveName").placeholder = state ? `新しい名前を入力（例: ${state.file.name.replace(/\.(xlsx|xlsm)$/i, "")}）` : "新しい名前を入力";
+  $("saveMsg").innerHTML = "";
+  $("saveModal").hidden = false;
+  await renderSaveList();
+  if (mode === "save") $("saveName").focus();
+}
+function closeSaveModal() { $("saveModal").hidden = true; }
+
+function saveMessage(cls, text) {
+  $("saveMsg").innerHTML = "";
+  setStatus($("saveMsg").appendChild(document.createElement("div")), cls, text);
+}
+
+async function renderSaveList() {
+  const list = $("saveList");
+  let saves;
+  try { saves = await listSaves(); }
+  catch (e) { list.innerHTML = ""; saveMessage("ng", "セーブデータを読み込めませんでした: " + e.message); return; }
+  saves.sort((a, b) => b.savedAt - a.savedAt);
+  list.innerHTML = saves.length ? saves.map((s) =>
+    `<div class="save-item" data-id="${s.id}" title="${saveMode === "save" ? "クリックで上書き保存" : "クリックで再開"}">` +
+      `<div class="info"><div class="name">${esc(s.name)}</div>` +
+      `<div class="meta">${fmtDate(s.savedAt)}　${esc(s.fileName)}　${s.rows.toLocaleString()}行${s.manualCount ? `・手動${s.manualCount}件` : ""}　${fmtSize(s.size)}</div></div>` +
+      `<button type="button" class="secondary" data-del="${s.id}">削除</button></div>`).join("")
+    : '<div class="save-empty">セーブデータはまだありません。</div>';
+}
+
+async function onSaveListClick(ev) {
+  const del = ev.target.closest("button[data-del]");
+  const item = ev.target.closest(".save-item");
+  if (!item) return;
+  const id = Number(item.dataset.id);
+  const name = item.querySelector(".name").textContent;
+  try {
+    if (del) {
+      if (!confirm(`「${name}」を削除しますか？`)) return;
+      await deleteSave(id);
+      await renderSaveList();
+    } else if (saveMode === "save") {
+      if (!confirm(`「${name}」に上書き保存しますか？`)) return;
+      await writeSave(name, id);
+      await renderSaveList();
+      saveMessage("ok", `「${name}」に上書き保存しました。`);
+    } else {
+      closeSaveModal();
+      await resumeSave(id, name);
+    }
+  } catch (e) { saveMessage("ng", "失敗しました: " + e.message); }
+}
+
+async function onSaveNew() {
+  const name = $("saveName").value.trim() || (state ? state.file.name.replace(/\.(xlsx|xlsm)$/i, "") : "");
+  if (!name) { $("saveName").focus(); return; }
+  try {
+    const saves = await listSaves();
+    const same = saves.find((s) => s.name === name);
+    if (same && !confirm(`「${name}」は既にあります。上書き保存しますか？`)) return;
+    await writeSave(name, same ? same.id : undefined);
+    $("saveName").value = "";
+    await renderSaveList();
+    saveMessage("ok", `「${name}」を保存しました。`);
+  } catch (e) { saveMessage("ng", "保存に失敗しました: " + e.message); }
+}
+
+async function resumeSave(id, name) {
+  const fs = $("fileStatus");
+  const d = await loadSaveData(id);
+  if (!d) { showFileError(`「${name}」のデータが見つかりませんでした。`); return; }
+  await loadFile(new File([d.buf], d.fileName));
+  if (!state) return;   // 読み込みエラー（loadFile が表示済み）
+  // 保存したときの列の指定に戻して、紐づけを実行し直す
+  const n = state.headers.length;
+  const ok = (c) => Number.isInteger(c) && c >= 0 && c < n;
+  buildColumnSelects((d.cols.addr || []).filter(ok));
+  for (const [id2, c] of [["postalCol", d.cols.postal], ["keyCol", d.cols.key], ["countCol", d.cols.count]]) $(id2).value = ok(c) ? String(c) : "";
+  updateRunInfo();
+  await run();
+  // 手動の紐づけを戻す（照合データの更新で無くなった住所コードは除く）
+  let lost = 0;
+  for (const [key, codes] of d.manual || []) {
+    const g = groupByKey.get(key);
+    if (!g) { lost++; continue; }
+    const valid = codes.filter((c) => matcher.codeIndex.has(c));
+    if (valid.length < codes.length) lost++;
+    setLink(g, valid);
+  }
+  if (d.tab) view.tab = d.tab;
+  view.page = 0;
+  refreshResults();
+  setStatus(fs.appendChild(document.createElement("div")), lost ? "warn" : "ok",
+    `「${name}」を再開しました（手動の紐づけ ${manual.size.toLocaleString()} 件）。` + (lost ? `\n${lost} 件の手動の紐づけは、データが変わったため戻せませんでした。` : ""));
+}
+
+$("saveOpenBtn").addEventListener("click", () => { if (results) openSaveModal("save"); });
+$("resumeOpenBtn").addEventListener("click", () => openSaveModal("resume"));
+$("saveCloseBtn").addEventListener("click", closeSaveModal);
+$("saveModal").addEventListener("click", (e) => { if (e.target === $("saveModal")) closeSaveModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("saveModal").hidden) closeSaveModal(); });
+$("saveList").addEventListener("click", onSaveListClick);
+$("saveNewBtn").addEventListener("click", onSaveNew);
+$("saveName").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) onSaveNew(); });
+
+// イベント
+const drop = $("drop");
+drop.addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; });
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]); });
+$("runBtn").addEventListener("click", run);
+$("dlBtn").addEventListener("click", download);
+$("tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (!b) return; view.tab = b.dataset.tab; view.page = 0; refreshResults(); });
+$("pager").addEventListener("click", (e) => { const b = e.target.closest("button[data-page]"); if (!b) return; view.page += Number(b.dataset.page); renderTable(); $("resultTable").parentElement.scrollTop = 0; });
+$("resultTable").addEventListener("change", onTableChange);
+$("resultTable").addEventListener("keydown", onTableSearch);
+initMatcher();
+</script>
+</body>
+</html>
