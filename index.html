@@ -1086,6 +1086,19 @@ async function restoreDefaultFont(buf, def) {
     const out = xml.replace(/(<fonts\b[^>]*>\s*)(<font\b[^>]*\/>|<font\b[^>]*>[\s\S]*?<\/font>)/, (_, head) => head + def.xml);
     if (out !== xml) { zip.file("xl/styles.xml", out); changed = true; }
   }
+  // 元ブックにテーマ（xl/theme/theme1.xml）が無いと、ExcelJSは参照だけを書いて本体を書かない →
+  // Excelで「一部の内容に問題が見つかりました」と修復を求められるので、参照を消す
+  if (!zip.file("xl/theme/theme1.xml")) {
+    const fixRef = async (path, re) => {
+      const f2 = zip.file(path);
+      if (!f2) return;
+      const xml = await f2.async("string");
+      const out = xml.replace(re, "");
+      if (out !== xml) { zip.file(path, out); changed = true; }
+    };
+    await fixRef("xl/_rels/workbook.xml.rels", /<Relationship\b[^>]*relationships\/theme"[^>]*\/>/g);
+    await fixRef("[Content_Types].xml", /<Override\b[^>]*PartName="\/xl\/theme\/[^"]*"[^>]*\/>/g);
+  }
   for (const w of Object.values(zip.files)) {
     if (w.dir || !/^xl\/worksheets\/[^/]+\.xml$/.test(w.name)) continue;
     const xml = await w.async("string");
@@ -1693,8 +1706,8 @@ function addGuideSheet(wb, active, gcounts, baseFont) {
 }
 
 // 「配布実績表」シート（社内の配布実績表と同じ書式）を after シートの直後に追加する
-// items: [{ entry, count, dup, note }]（紐づいた町丁目を出力順に）。unknown: 不明の行数
-function addDistributionSheet(wb, after, items, unknown) {
+// items: [{ entry, city, count, dup, note, srcCode, srcTown }]（紐づいた町丁目 → 不明 の順。不明の行は entry が null）
+function addDistributionSheet(wb, after, items) {
   let name = "配布実績表";
   for (let n = 2; wb.getWorksheet(name); n++) name = `配布実績表(${n})`;
   const order = after.orderNo;
@@ -1727,7 +1740,7 @@ function addDistributionSheet(wb, after, items, unknown) {
   };
 
   const first = 4;
-  const rows = items.length + (unknown ? 1 : 0);
+  const rows = items.length;
   const last = first + Math.max(rows, 1) - 1;   // 明細の最終行
   const total = last + 1;                       // 合計行
 
@@ -1761,7 +1774,7 @@ function addDistributionSheet(wb, after, items, unknown) {
       border: bd(i === 0 ? "medium" : "hair", i === 13 ? "medium" : "hair", "medium", "double"),
     });
   });
-  set("O3", "住所コード"); set("P3", "重複"); set("Q3", "備考"); set("R3", "元住所コード"); set("S3", "元住所");
+  set("O3", "PAREA住所コード", { align: { horizontal: "center", vertical: "middle", wrapText: true } }); set("P3", "重複"); set("Q3", "備考"); set("R3", "元住所コード"); set("S3", "元住所");
   s.getRow(3).height = 54.6;
 
   // 4行目～: 明細
@@ -1788,22 +1801,18 @@ function addDistributionSheet(wb, after, items, unknown) {
   items.forEach((it, k) => {
     const r = first + k;
     s.getCell(`A${r}`).value = k + 1;
-    s.getCell(`B${r}`).value = it.entry.city.pref;
-    s.getCell(`C${r}`).value = it.entry.city.city;
-    s.getCell(`D${r}`).value = it.entry.town || null;
+    const city = it.entry ? it.entry.city : it.city;
+    if (city) { s.getCell(`B${r}`).value = city.pref; s.getCell(`C${r}`).value = city.city; }
+    if (it.entry) {
+      s.getCell(`D${r}`).value = it.entry.town || null;
+      const o = s.getCell(`O${r}`); o.value = it.entry.code; o.numFmt = "@";
+    }
     if (it.count !== null && it.count !== undefined) s.getCell(`E${r}`).value = it.count;
-    const o = s.getCell(`O${r}`); o.value = it.entry.code; o.numFmt = "@";
     if (it.dup) s.getCell(`P${r}`).value = it.dup;
     if (it.note) s.getCell(`Q${r}`).value = it.note;
     if (it.srcCode) { const c = s.getCell(`R${r}`); c.value = it.srcCode; c.numFmt = "@"; }
     if (it.srcTown) s.getCell(`S${r}`).value = it.srcTown;
   });
-  if (unknown) {
-    const r = first + items.length;
-    s.getCell(`I${r}`).value = null;
-    s.getCell(`L${r}`).value = null;
-    s.getCell(`Q${r}`).value = `不明町丁目${unknown.toLocaleString()}件`;
-  }
   // 合計行
   dataStyle(total, true);
   s.getCell(`E${total}`).value = { formula: `SUM(E${first}:E${last})` };
@@ -1850,20 +1859,30 @@ async function download() {
     };
     const inserts = [];   // 複数の町丁目に紐づけた行: 元の行の下に追加する
     const items = [];     // 配布実績表に載せる町丁目（出力順）
-    let unknown = 0, addedSoFar = 0;
+    let addedSoFar = 0;
     results.forEach((r, i) => {
       if (r.kind === "empty" && !rowHasData(i)) return;   // 何も入っていない行には書かない
       const eff = effective(r.key);
       writeOut(ws.getRow(i + 2), eff, 0, i + 2);
       if (eff.entries.length > 1) inserts.push({ after: i + 2, eff });
-      if (!eff.linked) { unknown++; return; }
       // 世帯数は元の行の値。複数の町丁目に分けた場合は1件目にだけ入れる（合計が増えないように）
       const g = groupByKey.get(r.key);
       const count = g ? parseCount(g.count) : null;
       const base = i + 2 + addedSoFar;                     // 行を追加した後の、元データの行番号
       const srcCode = g && g.keyCode ? String(g.keyCode).trim() : "";   // 元データの住所コード（KEY_CODE・APSコード・住所コードの列）
       const srcTown = g ? townPart(g.raw) : "";                          // 元データの住所の町丁目以降
-      eff.entries.forEach((e, k) => items.push({ entry: e, count: k === 0 ? count : null, dup: dupLabel(e.code), note: outNote(eff, k, base), srcCode, srcTown }));
+      if (!eff.linked) {
+        // 不明: 都道府県・市区町村が分かればB・C列に入れ、備考に「不明」。世帯数があれば入れる
+        const city = g ? matcher.resolve(normalizeAddress(g.raw)).city : null;
+        items.push({ entry: null, city, count, dup: "", note: GRADE_UNKNOWN, srcCode, srcTown });
+        return;
+      }
+      eff.entries.forEach((e, k) => {
+        // 配布実績表の備考: 手動で紐づけた行は「手動で紐づけ」を先頭に付ける
+        const n = outNote(eff, k, base);
+        const note = eff.manual ? ["手動で紐づけ", n].filter(Boolean).join("／") : n;
+        items.push({ entry: e, count: k === 0 ? count : null, dup: dupLabel(e.code), note, srcCode, srcTown });
+      });
       addedSoFar += eff.entries.length - 1;
     });
     if (inserts.length) {
@@ -1878,7 +1897,8 @@ async function download() {
       notes.push(`複数の町丁目に紐づけたため ${added.toLocaleString()} 行を追加しました（元データの列は空欄）`);
     }
     const guideName = addGuideSheet(wb, ws, gradeCounts(), dFont);
-    addDistributionSheet(wb, wb.getWorksheet(guideName), items, unknown);
+    // 不明の行は一番下にまとめる（それぞれの中は元データの順）
+    addDistributionSheet(wb, wb.getWorksheet(guideName), [...items.filter((it) => it.entry), ...items.filter((it) => !it.entry)]);
     fixConditionalNumFmts(wb);
     const buf = await restoreDefaultFont(await wb.xlsx.writeBuffer(), state.defaultFont);
     const name = state.file.name.replace(/\.(xlsx|xlsm)$/i, "") + "_PAREA紐づけ.xlsx";
